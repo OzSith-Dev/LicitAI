@@ -136,6 +136,7 @@ function card(l) {
     </div>
     <h3>${esc(l.nombre)}</h3>
     <p class="desc ${open ? 'open' : ''}">${esc(l.descripcion)}</p>
+    ${l.error ? `<p class="doc-err">${esc(l.error)}</p>` : ''}
     <dl class="meta">
       <div><dt>Responsable</dt><dd>${l.responsable_url ? `<a href="${esc(l.responsable_url)}" target="_blank" rel="noopener">${esc(l.responsable)}</a>` : esc(l.responsable || l.organismo || '—')}</dd></div>
       <div><dt>Fecha de cierre</dt><dd>${esc(fmtFecha(l.fecha_cierre))}</dd></div>
@@ -202,6 +203,7 @@ async function pollRun() {
       ? `Bot trabajando… ${ultima.replace(/^\[[^\]]+\]\s*/, '')}`
       : s.resumen && !s.resumen.error
         ? `Última ejecución: ${s.resumen.encontradas} encontradas · ${s.resumen.procesadas} procesadas · ${s.resumen.documentos} documentos`
+          + (s.resumen.bloqueado ? ' · adjuntos bloqueados temporalmente por Mercado Público, reintenta más tarde' : '')
         : s.resumen?.error ? `Última ejecución con error: ${s.resumen.error}` : 'Bot detenido';
     if (logVisible) {
       const el = $('#livelog');
@@ -319,7 +321,7 @@ async function loadEjecuciones() {
   $('#tabla-ejecuciones tbody').innerHTML = rows.map(r => `<tr>
     <td>${r.id}</td><td>${esc(r.inicio)}</td><td>${esc(r.fin || '—')}</td>
     <td><span class="badge ${cls[r.estado] || ''}">${esc(r.estado)}</span></td>
-    <td>${r.resumen ? (r.resumen.error ? esc(r.resumen.error) : `${r.resumen.encontradas} encontradas · ${r.resumen.procesadas} procesadas · ${r.resumen.documentos} docs · ${r.resumen.errores} errores`) : '—'}</td>
+    <td>${r.resumen ? (r.resumen.error ? esc(r.resumen.error) : `${r.resumen.encontradas} encontradas · ${r.resumen.procesadas} procesadas · ${r.resumen.documentos} docs · ${r.resumen.errores} errores${r.resumen.bloqueado ? ' · bloqueado (403)' : ''}`) : '—'}</td>
     <td><button class="btn sm" data-log="${r.id}">Ver log</button></td>
   </tr>`).join('') || '<tr><td colspan="6">Sin ejecuciones todavía.</td></tr>';
 }

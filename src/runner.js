@@ -36,6 +36,7 @@ export async function startRun(origen = 'manual') {
   const promise = runBot({ log, shouldStop: () => state.detener })
     .then(resumen => {
       log(`Fin: ${resumen.encontradas} encontradas, ${resumen.procesadas} procesadas, ${resumen.documentos} documentos, ${resumen.errores} errores`);
+      if (resumen.bloqueado) log('Aviso: Mercado Público bloqueó temporalmente los adjuntos. Vuelve a ejecutar más tarde para descargar los pendientes.');
       terminar(state.detener ? 'detenida' : 'ok', resumen);
       return resumen;
     })

@@ -131,77 +131,125 @@ async function leerFicha(page) {
   });
 }
 
+export class SitioBloqueado extends Error {}
+const MSG_BLOQUEO = 'Mercado Público bloqueó temporalmente los adjuntos (403); se reintentará en la próxima ejecución.';
+
+/**
+ * Abre "Ver adjuntos". El sitio usa siempre el nombre de ventana 'MercadoPublico': si una ventana
+ * con ese nombre queda abierta, los clics siguientes la reutilizan y no se abre ninguna nueva.
+ * Por eso quien llama debe cerrarla siempre.
+ */
+async function abrirAdjuntos(context, ficha) {
+  try {
+    const [popup] = await Promise.all([
+      context.waitForEvent('page', { timeout: 15000 }),
+      ficha.click('#imgAdjuntos'),
+    ]);
+    return popup;
+  } catch {
+    // Respaldo: abrir directamente la URL que el botón pasa a window.open
+    const href = await ficha.evaluate(() => {
+      const m = (document.getElementById('imgAdjuntos')?.getAttribute('onclick') || '').match(/open\('([^']+)'/);
+      return m ? new URL(m[1], location.href).href : null;
+    });
+    if (!href) throw new Error('No se encontró el enlace "Ver adjuntos".');
+    const page = await context.newPage();
+    await page.goto(href, { referer: ficha.url(), waitUntil: 'domcontentloaded', timeout: 60000 });
+    return page;
+  }
+}
+
 /** "Ver adjuntos": abre la ventana de anexos y descarga uno a uno con "Ver Anexo". */
 async function descargarAdjuntos(context, ficha, lic, log) {
-  const [popup] = await Promise.all([
-    context.waitForEvent('page', { timeout: 30000 }),
-    ficha.click('#imgAdjuntos'),
-  ]);
-  // ViewAttachment.aspx redirige a ViewAttachmentLC.aspx: esperamos la página final.
-  await popup.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {});
-  if (popup.url().includes('403')) throw new Error('El sitio bloqueó el acceso a los adjuntos (403).');
-  await popup.waitForSelector('#DWNL_grdId, #lblTableTitleAttachment', { timeout: 30000 }).catch(() => {});
+  const popup = await abrirAdjuntos(context, ficha);
+  try {
+    // ViewAttachment.aspx redirige a ViewAttachmentLC.aspx: esperamos la página final.
+    await popup.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {});
+    if (popup.url().includes('403')) throw new SitioBloqueado(MSG_BLOQUEO);
+    await popup.waitForSelector('#DWNL_grdId, #lblTableTitleAttachment', { timeout: 30000 }).catch(() => {});
 
-  const filas = await popup.evaluate(() => {
-    const t = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
-    return [...document.querySelectorAll('input[id^="DWNL_grdId_"][id$="_search"]')].map(btn => {
-      const prefix = btn.id.replace(/_search$/, '');
-      return {
-        boton: btn.id,
-        nombre: t(document.getElementById(`${prefix}_File`)),
-        tipo: t(document.getElementById(`${prefix}_Type`)),
-        descripcion: t(document.getElementById(`${prefix}_Description`)),
-        tamano: t(document.getElementById(`${prefix}_FileLength`)),
-        fecha_subida: t(document.getElementById(`${prefix}_AtcDateTime`)),
-      };
+    const filas = await popup.evaluate(() => {
+      const t = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+      return [...document.querySelectorAll('input[id^="DWNL_grdId_"][id$="_search"]')].map(btn => {
+        const prefix = btn.id.replace(/_search$/, '');
+        return {
+          boton: btn.id,
+          nombre: t(document.getElementById(`${prefix}_File`)),
+          tipo: t(document.getElementById(`${prefix}_Type`)),
+          descripcion: t(document.getElementById(`${prefix}_Description`)),
+          tamano: t(document.getElementById(`${prefix}_FileLength`)),
+          fecha_subida: t(document.getElementById(`${prefix}_AtcDateTime`)),
+        };
+      });
     });
-  });
-  log(`   ${filas.length} adjunto(s) encontrados`);
+    log(`   ${filas.length} adjunto(s) encontrados`);
 
-  const dir = path.join(DOWNLOADS_DIR, safeName(lic.id));
-  fs.mkdirSync(dir, { recursive: true });
-  const descargados = [];
-  for (const fila of filas) {
-    const archivo = path.join(dir, safeName(fila.nombre || fila.boton));
-    const previo = getDocumento(lic.id, fila.nombre);
-    if (previo?.local_path && fs.existsSync(previo.local_path)) {
-      descargados.push({ ...fila, local_path: previo.local_path, drive_url: previo.drive_url });
-      continue;
+    const dir = path.join(DOWNLOADS_DIR, safeName(lic.id));
+    fs.mkdirSync(dir, { recursive: true });
+    const descargados = [];
+    for (const fila of filas) {
+      const archivo = path.join(dir, safeName(fila.nombre || fila.boton));
+      const previo = getDocumento(lic.id, fila.nombre);
+      if (previo?.local_path && fs.existsSync(previo.local_path)) {
+        descargados.push({ ...fila, local_path: previo.local_path, drive_url: previo.drive_url });
+        continue;
+      }
+      try {
+        const [download] = await Promise.all([
+          popup.waitForEvent('download', { timeout: 120000 }),
+          popup.click(`#${fila.boton}`),
+        ]);
+        await download.saveAs(archivo);
+        log(`   ↓ ${fila.nombre} (${fila.tamano})`);
+        upsertDocumento({ licitacion_id: lic.id, ...fila, local_path: archivo, error: null });
+        descargados.push({ ...fila, local_path: archivo });
+      } catch (e) {
+        log(`   ✗ ${fila.nombre}: ${e.message.split('\n')[0]}`);
+        upsertDocumento({ licitacion_id: lic.id, ...fila, error: `Descarga: ${e.message.split('\n')[0]}` });
+      }
+      // Pausa proporcional al tamaño para no gatillar el bloqueo del sitio (+1 s cada 5 MB, máx. 10 s)
+      const kb = Number(String(fila.tamano).replace(/\D/g, '')) || 0;
+      await sleep(1500 + Math.min(10000, kb / 5));
     }
-    try {
-      const [download] = await Promise.all([
-        popup.waitForEvent('download', { timeout: 120000 }),
-        popup.click(`#${fila.boton}`),
-      ]);
-      await download.saveAs(archivo);
-      log(`   ↓ ${fila.nombre} (${fila.tamano})`);
-      upsertDocumento({ licitacion_id: lic.id, ...fila, local_path: archivo, error: null });
-      descargados.push({ ...fila, local_path: archivo });
-    } catch (e) {
-      log(`   ✗ ${fila.nombre}: ${e.message.split('\n')[0]}`);
-      upsertDocumento({ licitacion_id: lic.id, ...fila, error: `Descarga: ${e.message.split('\n')[0]}` });
-    }
-    await sleep(800);
+    return descargados;
+  } finally {
+    await popup.close().catch(() => {});
   }
-  await popup.close();
-  return descargados;
 }
 
 async function subirADrive(lic, docs, log) {
-  if (!driveEnabled() || docs.length === 0) return null;
+  const pendientes = docs.filter(d => !d.drive_url);
+  if (!driveEnabled() || pendientes.length === 0) return null;
   const folder = await ensureLicitacionFolder(safeName(`${lic.id} - ${lic.nombre}`).slice(0, 120));
-  for (const d of docs) {
-    if (d.drive_url) continue;
+  let ok = 0;
+  for (const d of pendientes) {
     try {
       const f = await uploadFile(d.local_path, folder.id);
       upsertDocumento({ licitacion_id: lic.id, ...d, drive_id: f.id, drive_url: f.webViewLink, error: null });
+      ok++;
     } catch (e) {
       log(`   ✗ Drive ${d.nombre}: ${e.message}`);
       upsertDocumento({ licitacion_id: lic.id, ...d, error: `Drive: ${e.message}` });
     }
   }
-  log(`   ☁ subidos a Drive`);
+  log(`   ☁ ${ok} de ${pendientes.length} subido(s) a Drive`);
   return folder.webViewLink;
+}
+
+/** Sube a Drive cualquier documento descargado que aún no esté allí (p. ej. de antes de conectar Drive). */
+async function sincronizarDrive(log) {
+  if (!driveEnabled()) return;
+  const docs = db.prepare(`
+    SELECT d.*, l.nombre AS lic_nombre FROM documentos d JOIN licitaciones l ON l.id = d.licitacion_id
+    WHERE d.local_path IS NOT NULL AND d.drive_url IS NULL
+  `).all().filter(d => fs.existsSync(d.local_path));
+  if (docs.length === 0) return;
+  log(`Sincronizando ${docs.length} documento(s) pendientes con Drive`);
+  const porLic = Map.groupBy(docs, d => d.licitacion_id);
+  for (const [id, lista] of porLic) {
+    const folderUrl = await subirADrive({ id, nombre: lista[0].lic_nombre }, lista, log);
+    if (folderUrl) db.prepare('UPDATE licitaciones SET drive_folder_url = ? WHERE id = ?').run(folderUrl, id);
+  }
 }
 
 /**
@@ -227,29 +275,34 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
     const porId = new Map();
     for (const kw of keywords) {
       if (shouldStop()) break;
-      let pagina = 0, encontrados = 0, total = 0;
-      do {
+      // La paginación del buscador empieza en 1 (pedir la 0 devuelve lo mismo que la 1).
+      let pagina = 1, total = 0;
+      const vistos = new Set();
+      while (vistos.size < maxPorKeyword) {
         const r = await buscar(frame, kw, pagina);
         total = r.total;
+        let nuevos = 0;
         for (const it of r.items) {
-          if (!it.id || !/publicada/i.test(it.estado)) continue;
-          if (encontrados >= maxPorKeyword) break;
-          encontrados++;
+          if (vistos.size >= maxPorKeyword) break;
+          if (!it.id || vistos.has(it.id) || !/publicada/i.test(it.estado)) continue;
+          vistos.add(it.id);
+          nuevos++;
           if (!porId.has(it.id)) porId.set(it.id, it);
           upsertLicitacion({
             ...it, keyword: kw,
             fecha_publicacion: toIso(it.fecha_publicacion), fecha_cierre: toIso(it.fecha_cierre),
           });
         }
+        if (r.items.length < POR_PAGINA || nuevos === 0 || pagina * POR_PAGINA >= total) break;
         pagina++;
-        if (r.items.length < POR_PAGINA) break;
         await sleep(600);
-      } while (encontrados < maxPorKeyword && pagina * POR_PAGINA < total);
-      log(`"${kw}": ${encontrados} licitaciones publicadas (de ${total} resultados)`);
+      }
+      log(`"${kw}": ${vistos.size} licitaciones publicadas (de ${total} resultados)`);
     }
     resumen.encontradas = porId.size;
 
     // 2) Para cada licitación: ficha (popup) + adjuntos + Drive
+    let bloqueado = false;
     for (const lic of porId.values()) {
       if (shouldStop()) { log('Ejecución detenida por el usuario.'); break; }
       const actual = db.prepare('SELECT proceso FROM licitaciones WHERE id = ?').get(lic.id);
@@ -267,24 +320,38 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
         updateFicha(lic.id, { ...f, fecha_cierre: toIso(f.cierre) });
         log(`   Responsable: ${f.responsable} · Cierre: ${f.cierre} · ${f.dias_cierre || ''}`);
 
-        let docs = [];
-        if (f.tieneAdjuntos) docs = await descargarAdjuntos(context, ficha, lic, log);
-        else log('   Sin adjuntos publicados');
-        resumen.documentos += docs.length;
+        if (f.tieneAdjuntos && bloqueado) {
+          log('   Adjuntos omitidos: las descargas siguen bloqueadas; quedan pendientes');
+          setProceso(lic.id, 'pendiente', MSG_BLOQUEO);
+        } else {
+          let docs = [];
+          if (f.tieneAdjuntos) docs = await descargarAdjuntos(context, ficha, lic, log);
+          else log('   Sin adjuntos publicados');
+          resumen.documentos += docs.length;
 
-        const folderUrl = await subirADrive(lic, docs, log);
-        const conError = db.prepare('SELECT COUNT(*) AS n FROM documentos WHERE licitacion_id = ? AND error IS NOT NULL').get(lic.id).n;
-        setProceso(lic.id, conError ? 'con_errores' : 'completo', conError ? `${conError} documento(s) con error` : null, folderUrl);
-        resumen.procesadas++;
+          const folderUrl = await subirADrive(lic, docs, log);
+          const conError = db.prepare('SELECT COUNT(*) AS n FROM documentos WHERE licitacion_id = ? AND error IS NOT NULL').get(lic.id).n;
+          setProceso(lic.id, conError ? 'con_errores' : 'completo', conError ? `${conError} documento(s) con error` : null, folderUrl);
+          resumen.procesadas++;
+        }
       } catch (e) {
-        resumen.errores++;
-        log(`   ✗ Error: ${e.message.split('\n')[0]}`);
-        setProceso(lic.id, 'error', e.message.split('\n')[0]);
+        if (e instanceof SitioBloqueado) {
+          bloqueado = true;
+          resumen.bloqueado = true;
+          log('   ✗ Mercado Público bloqueó temporalmente los adjuntos (403). Se siguen leyendo las fichas; los adjuntos quedan pendientes.');
+          setProceso(lic.id, 'pendiente', MSG_BLOQUEO);
+        } else {
+          resumen.errores++;
+          log(`   ✗ Error: ${e.message.split('\n')[0]}`);
+          setProceso(lic.id, 'error', e.message.split('\n')[0]);
+        }
       } finally {
         await ficha?.close().catch(() => {});
       }
-      await sleep(1500);
+      await sleep(2500);
     }
+
+    try { await sincronizarDrive(log); } catch (e) { log(`✗ Sincronización con Drive: ${e.message}`); }
   } finally {
     await browser.close();
   }

@@ -11,8 +11,10 @@ Bot + app web que:
 
 ## Requisitos
 
-- Node.js 22.5 o superior (usa `node:sqlite`).
+- Node.js 22.13 o superior (usa `node:sqlite`).
 - Chromium de Playwright.
+
+Para clonar e instalar en otro equipo, ver [INSTALACION.md](INSTALACION.md).
 
 ## Instalación
 

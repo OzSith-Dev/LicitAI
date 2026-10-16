@@ -1,0 +1,292 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import {
+  DOWNLOADS_DIR, db, getKeywords, getSettings, upsertLicitacion, updateFicha,
+  setProceso, upsertDocumento, getDocumento,
+} from './db.js';
+import { driveEnabled, ensureLicitacionFolder, uploadFile } from './drive.js';
+
+const BASE = 'https://www.mercadopublico.cl';
+const SEARCH_PAGE = `${BASE}/Home/BusquedaLicitacion`;
+// El sitio responde 403 a la página de adjuntos si detecta "HeadlessChrome" en el User-Agent.
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
+const ESTADO_PUBLICADA = '5';
+const ORDEN_ULTIMAS_PUBLICADAS = '3';
+const POR_PAGINA = 10;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const safeName = s => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 150);
+
+// "16/10/2026" -> "2026-10-16" ; "19-10-2026 15:00:00" -> "2026-10-19T15:00:00"
+function toIso(s) {
+  const m = s?.match(/(\d{2})[/-](\d{2})[/-](\d{4})(?:\s+(\d{2}:\d{2}(?::\d{2})?))?/);
+  if (!m) return null;
+  return `${m[3]}-${m[2]}-${m[1]}${m[4] ? 'T' + (m[4].length === 5 ? m[4] + ':00' : m[4]) : ''}`;
+}
+
+function launchOptions() {
+  const env = { ...process.env };
+  const localLibs = path.resolve('.chromium-libs/root/usr/lib/x86_64-linux-gnu');
+  if (fs.existsSync(localLibs)) env.LD_LIBRARY_PATH = [localLibs, env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+  return { headless: process.env.HEADLESS !== 'false', env };
+}
+
+/** Abre el buscador y devuelve el iframe donde vive la búsqueda de licitaciones. */
+async function openSearch(page) {
+  await page.goto(SEARCH_PAGE, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  for (let i = 0; i < 60; i++) {
+    const frame = page.frames().find(f => f.url().includes('/BuscarLicitacion?'));
+    if (frame) {
+      await frame.waitForLoadState('domcontentloaded');
+      await frame.waitForFunction(() => window.jQuery && window.$.Busqueda, null, { timeout: 30000 }).catch(() => {});
+      return frame;
+    }
+    await sleep(500);
+  }
+  throw new Error('No se encontró el buscador de licitaciones en la página.');
+}
+
+/** Ejecuta la misma búsqueda que hace el buscador del sitio y parsea las tarjetas de resultado. */
+async function buscar(frame, keyword, pagina) {
+  return frame.evaluate(async ({ keyword, pagina, estado, orden, porPagina }) => {
+    const body = {
+      textoBusqueda: keyword, idEstado: estado, codigoRegion: '-1', idTipoLicitacion: '-1',
+      fechaInicio: null, fechaFin: null, registrosPorPagina: String(porPagina), idTipoFecha: [],
+      idOrden: orden, compradores: [], garantias: null, rubros: [], proveedores: [],
+      montoEstimadoTipo: [0], esPublicoMontoEstimado: null, pagina,
+    };
+    const res = await fetch('/BuscarLicitacion/Home/Buscar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`Búsqueda HTTP ${res.status}`);
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+    const clean = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+    const total = clean(doc.querySelector('.n-result')).replace(/\D/g, '');
+    const items = [...doc.querySelectorAll('.lic-bloq-wrap')].map(card => {
+      const cols = [...card.querySelectorAll('.lic-block-body .col-md-4')];
+      const col = label => cols.find(c => clean(c.querySelector('p')).toLowerCase().startsWith(label));
+      const onclick = card.querySelector('a[onclick*="verFicha"]')?.getAttribute('onclick') || '';
+      const cierreCol = col('fecha de cierre');
+      return {
+        id: clean(card.querySelector('.id-licitacion span')),
+        nombre: clean(card.querySelector('h2')),
+        descripcion: clean(card.querySelector('.lic-block-body p.text-weight-light')),
+        estado: clean(card.querySelector('.estado-texto')),
+        monto: clean(col('monto')?.querySelector('span')),
+        fecha_publicacion: clean(col('fecha de publicación')?.querySelector('span')),
+        fecha_cierre: clean(cierreCol?.querySelector('span')),
+        dias_cierre: clean(cierreCol?.querySelectorAll('span')[1]).replace(/[()]/g, ''),
+        organismo: clean(card.querySelector('.lic-bloq-footer strong')),
+        url_ficha: (onclick.match(/verFicha\('([^']+)'/) || [])[1] || null,
+      };
+    });
+    return { total: Number(total) || 0, items };
+  }, { keyword, pagina, estado: ESTADO_PUBLICADA, orden: ORDEN_ULTIMAS_PUBLICADAS, porPagina: POR_PAGINA });
+}
+
+/** Abre la ficha como ventana emergente (igual que al hacer clic en el resultado). */
+async function abrirFicha(context, frame, url) {
+  const httpsUrl = url.replace(/^http:/, 'https:');
+  try {
+    const [popup] = await Promise.all([
+      context.waitForEvent('page', { timeout: 15000 }),
+      frame.evaluate(u => window.$.Busqueda.verFicha(u), url),
+    ]);
+    await popup.waitForLoadState('domcontentloaded', { timeout: 60000 });
+    if (popup.url().includes('DetailsAcquisition')) return popup;
+    await popup.close();
+  } catch { /* si el popup falla, abrimos la ficha directamente */ }
+  const page = await context.newPage();
+  await page.goto(httpsUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  return page;
+}
+
+async function leerFicha(page) {
+  await page.waitForSelector('#lblNumLicitacion', { timeout: 30000 });
+  return page.evaluate(() => {
+    const t = id => (document.getElementById(id)?.textContent || '').replace(/\s+/g, ' ').trim();
+    const resp = document.getElementById('lnkResponsable');
+    const contador = document.getElementById('lblContadorCierre');
+    const detalle = {};
+    for (const el of document.querySelectorAll('[id^="lblFicha"][id*="Titulo"]')) {
+      const valueId = el.id.replace('Titulo', '');
+      const label = t(el.id).replace(/:$/, '');
+      const value = t(valueId);
+      if (label && value) detalle[label] = value;
+    }
+    return {
+      responsable: resp ? resp.textContent.trim() : t('lblResponsable'),
+      responsable_url: resp?.href || null,
+      cierre: t('lblCierre'),
+      dias_cierre: contador ? (contador.parentElement?.textContent || '').replace(/\s+/g, ' ').trim() : null,
+      estado: t('lblFicha1Estado') || null,
+      tipo: t('lblFicha1Tipo'),
+      region: t('lblFicha2Region'),
+      detalle,
+      tieneAdjuntos: Boolean(document.getElementById('imgAdjuntos')),
+    };
+  });
+}
+
+/** "Ver adjuntos": abre la ventana de anexos y descarga uno a uno con "Ver Anexo". */
+async function descargarAdjuntos(context, ficha, lic, log) {
+  const [popup] = await Promise.all([
+    context.waitForEvent('page', { timeout: 30000 }),
+    ficha.click('#imgAdjuntos'),
+  ]);
+  // ViewAttachment.aspx redirige a ViewAttachmentLC.aspx: esperamos la página final.
+  await popup.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {});
+  if (popup.url().includes('403')) throw new Error('El sitio bloqueó el acceso a los adjuntos (403).');
+  await popup.waitForSelector('#DWNL_grdId, #lblTableTitleAttachment', { timeout: 30000 }).catch(() => {});
+
+  const filas = await popup.evaluate(() => {
+    const t = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+    return [...document.querySelectorAll('input[id^="DWNL_grdId_"][id$="_search"]')].map(btn => {
+      const prefix = btn.id.replace(/_search$/, '');
+      return {
+        boton: btn.id,
+        nombre: t(document.getElementById(`${prefix}_File`)),
+        tipo: t(document.getElementById(`${prefix}_Type`)),
+        descripcion: t(document.getElementById(`${prefix}_Description`)),
+        tamano: t(document.getElementById(`${prefix}_FileLength`)),
+        fecha_subida: t(document.getElementById(`${prefix}_AtcDateTime`)),
+      };
+    });
+  });
+  log(`   ${filas.length} adjunto(s) encontrados`);
+
+  const dir = path.join(DOWNLOADS_DIR, safeName(lic.id));
+  fs.mkdirSync(dir, { recursive: true });
+  const descargados = [];
+  for (const fila of filas) {
+    const archivo = path.join(dir, safeName(fila.nombre || fila.boton));
+    const previo = getDocumento(lic.id, fila.nombre);
+    if (previo?.local_path && fs.existsSync(previo.local_path)) {
+      descargados.push({ ...fila, local_path: previo.local_path, drive_url: previo.drive_url });
+      continue;
+    }
+    try {
+      const [download] = await Promise.all([
+        popup.waitForEvent('download', { timeout: 120000 }),
+        popup.click(`#${fila.boton}`),
+      ]);
+      await download.saveAs(archivo);
+      log(`   ↓ ${fila.nombre} (${fila.tamano})`);
+      upsertDocumento({ licitacion_id: lic.id, ...fila, local_path: archivo, error: null });
+      descargados.push({ ...fila, local_path: archivo });
+    } catch (e) {
+      log(`   ✗ ${fila.nombre}: ${e.message.split('\n')[0]}`);
+      upsertDocumento({ licitacion_id: lic.id, ...fila, error: `Descarga: ${e.message.split('\n')[0]}` });
+    }
+    await sleep(800);
+  }
+  await popup.close();
+  return descargados;
+}
+
+async function subirADrive(lic, docs, log) {
+  if (!driveEnabled() || docs.length === 0) return null;
+  const folder = await ensureLicitacionFolder(safeName(`${lic.id} - ${lic.nombre}`).slice(0, 120));
+  for (const d of docs) {
+    if (d.drive_url) continue;
+    try {
+      const f = await uploadFile(d.local_path, folder.id);
+      upsertDocumento({ licitacion_id: lic.id, ...d, drive_id: f.id, drive_url: f.webViewLink, error: null });
+    } catch (e) {
+      log(`   ✗ Drive ${d.nombre}: ${e.message}`);
+      upsertDocumento({ licitacion_id: lic.id, ...d, error: `Drive: ${e.message}` });
+    }
+  }
+  log(`   ☁ subidos a Drive`);
+  return folder.webViewLink;
+}
+
+/**
+ * Ejecuta el bot completo. `log(msg)` recibe el progreso; `shouldStop()` permite cancelar.
+ * Devuelve un resumen { encontradas, nuevas, procesadas, documentos, errores }.
+ */
+export async function runBot({ log = console.log, shouldStop = () => false } = {}) {
+  const keywords = getKeywords();
+  if (keywords.length === 0) throw new Error('No hay palabras clave configuradas.');
+  const s = getSettings();
+  const maxPorKeyword = Math.max(1, Number(s.maxPorKeyword) || 20);
+  const reprocesar = s.reprocesar === 'true';
+  const resumen = { encontradas: 0, nuevas: 0, procesadas: 0, documentos: 0, errores: 0 };
+
+  const browser = await chromium.launch(launchOptions());
+  try {
+    const context = await browser.newContext({ acceptDownloads: true, userAgent: USER_AGENT, locale: 'es-CL' });
+    const page = await context.newPage();
+    log(`Abriendo ${SEARCH_PAGE}`);
+    const frame = await openSearch(page);
+
+    // 1) Búsqueda por cada palabra clave (Publicadas, últimas publicadas primero)
+    const porId = new Map();
+    for (const kw of keywords) {
+      if (shouldStop()) break;
+      let pagina = 0, encontrados = 0, total = 0;
+      do {
+        const r = await buscar(frame, kw, pagina);
+        total = r.total;
+        for (const it of r.items) {
+          if (!it.id || !/publicada/i.test(it.estado)) continue;
+          if (encontrados >= maxPorKeyword) break;
+          encontrados++;
+          if (!porId.has(it.id)) porId.set(it.id, it);
+          upsertLicitacion({
+            ...it, keyword: kw,
+            fecha_publicacion: toIso(it.fecha_publicacion), fecha_cierre: toIso(it.fecha_cierre),
+          });
+        }
+        pagina++;
+        if (r.items.length < POR_PAGINA) break;
+        await sleep(600);
+      } while (encontrados < maxPorKeyword && pagina * POR_PAGINA < total);
+      log(`"${kw}": ${encontrados} licitaciones publicadas (de ${total} resultados)`);
+    }
+    resumen.encontradas = porId.size;
+
+    // 2) Para cada licitación: ficha (popup) + adjuntos + Drive
+    for (const lic of porId.values()) {
+      if (shouldStop()) { log('Ejecución detenida por el usuario.'); break; }
+      const actual = db.prepare('SELECT proceso FROM licitaciones WHERE id = ?').get(lic.id);
+      const faltaDrive = driveEnabled() && db.prepare(
+        'SELECT COUNT(*) AS n FROM documentos WHERE licitacion_id = ? AND local_path IS NOT NULL AND drive_url IS NULL').get(lic.id).n > 0;
+      if (actual?.proceso === 'completo' && !reprocesar && !faltaDrive) continue;
+      if (actual?.proceso === 'pendiente') resumen.nuevas++;
+
+      log(`▶ ${lic.id} · ${lic.nombre}`);
+      setProceso(lic.id, 'procesando');
+      let ficha;
+      try {
+        ficha = await abrirFicha(context, frame, lic.url_ficha);
+        const f = await leerFicha(ficha);
+        updateFicha(lic.id, { ...f, fecha_cierre: toIso(f.cierre) });
+        log(`   Responsable: ${f.responsable} · Cierre: ${f.cierre} · ${f.dias_cierre || ''}`);
+
+        let docs = [];
+        if (f.tieneAdjuntos) docs = await descargarAdjuntos(context, ficha, lic, log);
+        else log('   Sin adjuntos publicados');
+        resumen.documentos += docs.length;
+
+        const folderUrl = await subirADrive(lic, docs, log);
+        const conError = db.prepare('SELECT COUNT(*) AS n FROM documentos WHERE licitacion_id = ? AND error IS NOT NULL').get(lic.id).n;
+        setProceso(lic.id, conError ? 'con_errores' : 'completo', conError ? `${conError} documento(s) con error` : null, folderUrl);
+        resumen.procesadas++;
+      } catch (e) {
+        resumen.errores++;
+        log(`   ✗ Error: ${e.message.split('\n')[0]}`);
+        setProceso(lic.id, 'error', e.message.split('\n')[0]);
+      } finally {
+        await ficha?.close().catch(() => {});
+      }
+      await sleep(1500);
+    }
+  } finally {
+    await browser.close();
+  }
+  return resumen;
+}

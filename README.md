@@ -1,0 +1,65 @@
+# Postulador Mercado Público
+
+Bot + app web que:
+
+1. Entra a **www.mercadopublico.cl** y busca licitaciones por las palabras clave que configures, con estado **Publicada** y orden **Últimas publicadas**.
+2. Del listado captura **ID**, **nombre** y **descripción corta** (además de organismo, monto y fechas).
+3. Abre cada licitación (ventana emergente de la ficha) y lee el **responsable**, la **fecha de cierre** y los **días que faltan para el cierre**, además del resto de la ficha.
+4. Entra a **Ver adjuntos** y descarga cada anexo.
+5. Sube los adjuntos a **Google Drive** (una subcarpeta por licitación dentro de la ruta que configures).
+6. Muestra todo en un listado dinámico con filtros, días al cierre en vivo y links a cada documento.
+
+## Requisitos
+
+- Node.js 22.5 o superior (usa `node:sqlite`).
+- Chromium de Playwright.
+
+## Instalación
+
+```bash
+npm install
+npm run setup:chromium   # descarga Chromium y, si faltan librerías del sistema, las extrae localmente sin sudo
+npm start                # http://localhost:3000
+```
+
+Variables opcionales: `PORT` (3000), `HOST` (127.0.0.1), `DATA_DIR` (./data), `HEADLESS=false` para ver el navegador mientras trabaja.
+
+## Uso
+
+1. **Configuración → Palabras clave**: agrega palabras (Enter), define el máximo de licitaciones por palabra y, si quieres, ejecución automática cada N horas.
+2. **Configuración → Google Drive** (opcional, ver abajo).
+3. **Ejecutar bot ahora**. El log se ve en vivo y el listado se actualiza solo.
+
+Las licitaciones ya procesadas no se vuelven a descargar (salvo que actives *Reprocesar*). Si conectas Drive después, los documentos ya descargados se suben en la siguiente ejecución.
+
+Para ejecutarlo desde cron sin la web: `npm run bot`.
+
+## Conectar Google Drive
+
+1. En [Google Cloud Console](https://console.cloud.google.com/) crea un proyecto y habilita **Google Drive API**.
+2. Configura la **pantalla de consentimiento OAuth** (tipo Externo) y agrega tu correo como usuario de prueba.
+3. Crea un **ID de cliente OAuth** tipo *Aplicación web* con URI de redireccionamiento `http://localhost:3000/oauth2callback` (debe coincidir con la URL desde la que abres la app).
+4. Pega Client ID y Client Secret en la app, define la ruta (ej. `MercadoPublico/Licitaciones`) y presiona **Conectar con Google**.
+
+La app usa el permiso `drive.file`: solo ve los archivos y carpetas que ella misma crea, no el resto de tu Drive. Por eso la ruta configurada la crea la app (si ya existe una carpeta con ese nombre creada a mano, la app creará otra propia).
+
+Sin Drive conectado, los adjuntos quedan en `data/adjuntos/<ID>/` y la app los enlaza localmente.
+
+## Estructura
+
+```
+src/scraper.js   bot Playwright (búsqueda, ficha, adjuntos)
+src/drive.js     OAuth2 + subida a Google Drive
+src/db.js        SQLite (licitaciones, documentos, configuración, ejecuciones)
+src/runner.js    ejecución única + programación periódica
+src/server.js    API REST y servidor de la app web
+public/          interfaz web
+data/            base de datos y adjuntos descargados (no versionar)
+```
+
+## Notas sobre el sitio
+
+- La búsqueda usa el mismo endpoint que el buscador del sitio (`/BuscarLicitacion/Home/Buscar`, `idEstado=5` Publicada, `idOrden=3` Últimas publicadas) ejecutado dentro de la página.
+- La página de adjuntos responde 403 a navegadores con User-Agent "HeadlessChrome"; el bot usa un User-Agent de Chrome de escritorio.
+- Los adjuntos se descargan uno a uno con el botón "Ver Anexo", que no pide captcha (el botón "Descargar seleccionados" sí lo pide).
+- Si Mercado Público cambia su HTML, los selectores a revisar están en `src/scraper.js`.

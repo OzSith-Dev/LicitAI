@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Postulador Mercado Público</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">MP</span>
+      <div>
+        <h1>Postulador Mercado Público</h1>
+        <p class="sub">Licitaciones publicadas según tus palabras clave</p>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <a href="#licitaciones" data-tab="licitaciones" class="tab">Licitaciones</a>
+      <a href="#config" data-tab="config" class="tab">Configuración</a>
+      <a href="#ejecuciones" data-tab="ejecuciones" class="tab">Ejecuciones</a>
+    </nav>
+  </header>
+
+  <!-- Barra de ejecución del bot, visible en todas las vistas -->
+  <section class="runbar" id="runbar">
+    <div class="runbar-info">
+      <span class="dot" id="run-dot"></span>
+      <span id="run-text">Bot detenido</span>
+    </div>
+    <div class="runbar-actions">
+      <button class="btn ghost" id="btn-log" type="button">Ver log</button>
+      <button class="btn danger" id="btn-stop" type="button" hidden>Detener</button>
+      <button class="btn primary" id="btn-run" type="button">Ejecutar bot ahora</button>
+    </div>
+  </section>
+  <pre class="livelog" id="livelog" hidden></pre>
+
+  <main>
+    <!-- LICITACIONES -->
+    <section id="view-licitaciones" class="view">
+      <div class="stats" id="stats"></div>
+
+      <div class="toolbar">
+        <input type="search" id="f-texto" placeholder="Buscar por ID, nombre, organismo, responsable o documento…">
+        <select id="f-keyword"><option value="">Todas las palabras clave</option></select>
+        <select id="f-cierre">
+          <option value="vigentes">Solo vigentes</option>
+          <option value="7">Cierran en ≤ 7 días</option>
+          <option value="3">Cierran en ≤ 3 días</option>
+          <option value="">Todas</option>
+        </select>
+        <select id="f-orden">
+          <option value="publicacion">Últimas publicadas</option>
+          <option value="cierre">Próximas a cerrar</option>
+          <option value="docs">Más documentos</option>
+        </select>
+        <label class="check"><input type="checkbox" id="f-fav"> Favoritas</label>
+      </div>
+
+      <div id="lista" class="lista"></div>
+    </section>
+
+    <!-- CONFIGURACIÓN -->
+    <section id="view-config" class="view" hidden>
+      <div class="flash" id="flash" hidden></div>
+
+      <div class="panel">
+        <h2>Palabras clave</h2>
+        <p class="hint">El bot busca cada palabra en Mercado Público con estado <b>Publicada</b> y orden <b>Últimas publicadas</b>.</p>
+        <div class="chips-input" id="kw-box">
+          <div id="kw-chips" class="chips"></div>
+          <input id="kw-input" placeholder="Escribe una palabra y presiona Enter">
+        </div>
+        <div class="grid3">
+          <label>Máx. licitaciones por palabra
+            <input type="number" id="c-max" min="1" max="200">
+          </label>
+          <label>Ejecución automática cada (horas, 0 = manual)
+            <input type="number" id="c-intervalo" min="0" step="1">
+          </label>
+          <label class="check inline"><input type="checkbox" id="c-reprocesar"> Reprocesar licitaciones ya descargadas</label>
+        </div>
+        <div class="actions"><button class="btn primary" id="btn-save-bot" type="button">Guardar búsqueda</button></div>
+      </div>
+
+      <div class="panel">
+        <h2>Google Drive</h2>
+        <div id="drive-status" class="drive-status"></div>
+
+        <details class="howto">
+          <summary>¿Cómo obtengo el Client ID y Client Secret?</summary>
+          <ol>
+            <li>Entra a <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a> y crea (o elige) un proyecto.</li>
+            <li>En <b>APIs y servicios → Biblioteca</b>, habilita <b>Google Drive API</b>.</li>
+            <li>En <b>Pantalla de consentimiento OAuth</b>, elige tipo <b>Externo</b>, completa nombre y correo, y agrega tu correo como <b>usuario de prueba</b>.</li>
+            <li>En <b>Credenciales → Crear credenciales → ID de cliente de OAuth</b>, tipo <b>Aplicación web</b>.</li>
+            <li>En <b>URI de redireccionamiento autorizados</b> agrega: <code id="redirect-uri"></code></li>
+            <li>Copia el Client ID y Client Secret aquí, guarda y presiona <b>Conectar con Google</b>.</li>
+          </ol>
+        </details>
+
+        <div class="grid2">
+          <label>Client ID
+            <input id="c-client-id" autocomplete="off" placeholder="xxxxx.apps.googleusercontent.com">
+          </label>
+          <label>Client Secret
+            <input id="c-client-secret" type="password" autocomplete="off">
+          </label>
+        </div>
+        <label>Ruta de la carpeta en Drive
+          <input id="c-ruta" placeholder="MercadoPublico/Licitaciones">
+          <span class="hint">Se crea si no existe. Dentro, el bot crea una subcarpeta por licitación: <code>ID - Nombre</code>.</span>
+        </label>
+        <div class="actions">
+          <button class="btn" id="btn-save-drive" type="button">Guardar credenciales</button>
+          <button class="btn primary" id="btn-connect" type="button">Conectar con Google</button>
+          <button class="btn danger ghost" id="btn-disconnect" type="button">Desconectar</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- EJECUCIONES -->
+    <section id="view-ejecuciones" class="view" hidden>
+      <div class="panel">
+        <h2>Historial de ejecuciones</h2>
+        <div class="table-wrap">
+          <table class="table" id="tabla-ejecuciones">
+            <thead><tr><th>#</th><th>Inicio</th><th>Fin</th><th>Estado</th><th>Resultado</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <pre class="livelog" id="hist-log" hidden></pre>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

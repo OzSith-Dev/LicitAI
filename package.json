@@ -1,0 +1,19 @@
+{
+  "name": "postulador-mercado-publico",
+  "version": "1.0.0",
+  "description": "Bot + app web que busca licitaciones en Mercado Público, captura su ficha y sube los adjuntos a Google Drive",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "bot": "node src/cli.js",
+    "setup:chromium": "bash scripts/setup-chromium-libs.sh"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "express": "^5.3.0",
+    "googleapis": "^186.0.0",
+    "playwright": "^1.64.1"
+  },
+  "private": true
+}

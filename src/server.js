@@ -1,8 +1,8 @@
 import path from 'node:path';
 import express from 'express';
-import Anthropic from '@anthropic-ai/sdk';
 import { DOWNLOADS_DIR, db, getSettings, setSetting, getKeywords, listLicitaciones, setPresupuesto } from './db.js';
-import { actualizarPresupuesto, configIA } from './presupuesto.js';
+import { actualizarPresupuesto } from './presupuesto.js';
+import { configIA, probarIA } from './ia.js';
 import { driveStatus, getAuthUrl, handleOAuthCallback, disconnect } from './drive.js';
 import { runState, startRun, stopRun, scheduleRuns } from './runner.js';
 
@@ -77,21 +77,9 @@ app.post('/api/presupuestos', wrap(async (req, res) => {
 
 app.post('/api/ia/probar', wrap(async (req, res) => {
   const ia = configIA();
-  if (!ia) throw new Error('No hay API key configurada.');
-  const client = new Anthropic({ apiKey: ia.apiKey, maxRetries: 0, timeout: 60_000 });
-  try {
-    await client.messages.create({
-      model: ia.modelo, max_tokens: 200, output_config: { effort: 'low' },
-      messages: [{ role: 'user', content: 'Responde solo: ok' }],
-    });
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error('API key inválida.');
-    if (e instanceof Anthropic.NotFoundError) throw new Error(`El modelo "${ia.modelo}" no existe o no está disponible para tu cuenta.`);
-    if (e instanceof Anthropic.RateLimitError) throw new Error('Límite de uso alcanzado; intenta más tarde.');
-    if (e instanceof Anthropic.APIError) throw new Error(`Error de la API (${e.status}): ${e.message}`);
-    throw e;
-  }
-  res.json({ ok: true, modelo: ia.modelo });
+  if (!ia) throw new Error('No hay API key configurada para el proveedor elegido.');
+  await probarIA(ia);
+  res.json({ ok: true, proveedor: ia.nombre, modelo: ia.modelo });
 }));
 
 app.delete('/api/licitaciones/:id', wrap((req, res) => {
@@ -113,9 +101,10 @@ app.get('/api/config', (req, res) => {
     driveRuta: s.driveRuta,
     drive: driveStatus(),
     redirectUriSugerida: `http://localhost:${PORT}/oauth2callback`,
-    iaConfigurada: Boolean(configIA()),
-    iaDesdeEntorno: !s.anthropicApiKey && Boolean(process.env.ANTHROPIC_API_KEY),
-    iaModelo: s.iaModelo,
+    iaProveedor: s.iaProveedor,
+    iaActiva: configIA()?.nombre || null,
+    claude: { configurada: Boolean(s.anthropicApiKey || process.env.ANTHROPIC_API_KEY), desdeEntorno: !s.anthropicApiKey && Boolean(process.env.ANTHROPIC_API_KEY), modelo: s.iaModelo },
+    gemini: { configurada: Boolean(s.geminiApiKey || process.env.GEMINI_API_KEY), desdeEntorno: !s.geminiApiKey && Boolean(process.env.GEMINI_API_KEY), modelo: s.geminiModelo },
   });
 });
 
@@ -131,9 +120,13 @@ app.put('/api/config', wrap((req, res) => {
   if (b.driveRuta != null) setSetting('driveRuta', String(b.driveRuta).trim() || 'MercadoPublico/Licitaciones');
   if (b.driveClientId != null) setSetting('driveClientId', String(b.driveClientId).trim());
   if (b.driveClientSecret) setSetting('driveClientSecret', String(b.driveClientSecret).trim());
+  if (b.iaProveedor === 'claude' || b.iaProveedor === 'gemini') setSetting('iaProveedor', b.iaProveedor);
   if (b.anthropicApiKey) setSetting('anthropicApiKey', String(b.anthropicApiKey).trim());
   if (b.borrarAnthropicApiKey) setSetting('anthropicApiKey', '');
   if (b.iaModelo) setSetting('iaModelo', String(b.iaModelo).trim());
+  if (b.geminiApiKey) setSetting('geminiApiKey', String(b.geminiApiKey).trim());
+  if (b.borrarGeminiApiKey) setSetting('geminiApiKey', '');
+  if (b.geminiModelo) setSetting('geminiModelo', String(b.geminiModelo).trim());
   res.json({ ok: true });
 }));
 

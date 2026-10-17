@@ -86,8 +86,11 @@ const DEFAULTS = {
   driveTokens: '',
   driveRuta: 'MercadoPublico/Licitaciones',
   driveEmail: '',
+  iaProveedor: 'claude',
   anthropicApiKey: '',
   iaModelo: 'claude-opus-5-5',
+  geminiApiKey: '',
+  geminiModelo: 'gemini-3.8-flash',
 };
 
 export function getSettings() {

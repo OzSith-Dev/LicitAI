@@ -6,18 +6,16 @@
  *   2. Documentos: se extrae el texto (PDF, DOCX, ZIP con ellos), se buscan todos los montos y se
  *      puntúa el contexto de cada uno (frases como "presupuesto disponible" suman; "multa",
  *      "garantía" o "1.000 UTM" restan).
- *   3. Claude (opcional, con API key): si la ficha no trae el monto y los documentos no dan un
- *      ganador claro, se le envían solo los mejores fragmentos para que elija y normalice.
+ *   3. IA (opcional, Claude o Gemini con API key): si la ficha no trae el monto y los documentos no
+ *      dan un ganador claro, se le envían solo los mejores fragmentos para que elija y normalice.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import mammoth from 'mammoth';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import Anthropic from '@anthropic-ai/sdk';
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
-import { z } from 'zod';
-import { getLicitacion, getSettings, setPresupuesto } from './db.js';
+import { getLicitacion, setPresupuesto } from './db.js';
+import { configIA, consultarFragmentos, consultarPdf } from './ia.js';
 
 const MAX_PDF_PAGES = 150;
 
@@ -215,83 +213,27 @@ export function desdeFicha(detalle = {}, montoListado = '') {
   return null;
 }
 
-/* ---------------- Claude (opcional) ---------------- */
+/* ---------------- IA (opcional: Claude o Gemini) ---------------- */
 
-const ResultadoIA = z.object({
-  encontrado: z.boolean(),
-  monto: z.number().nullable(),
-  moneda: z.enum(['CLP', 'UF', 'UTM', 'USD']).nullable(),
-  impuestos: z.enum(['incluidos', 'excluidos', 'no_indica']),
-  tipo: z.string().describe('Cómo lo llama el documento, p. ej. "presupuesto disponible", "monto estimado"'),
-  fragmento: z.number().int().nullable().describe('Número del fragmento del que sale el monto'),
-  confianza: z.enum(['alta', 'media', 'baja']),
-  razon: z.string(),
-});
+const MAX_PDF_IA_BYTES = 30 * 1024 * 1024;
 
-const SYSTEM_IA = `Eres un analista de licitaciones públicas chilenas (Mercado Público).
-Recibes fragmentos de las bases y anexos de UNA licitación, cada uno con un monto detectado.
-Identifica el presupuesto máximo/disponible de la contratación: el tope que la entidad tiene para pagar
-por el contrato completo. Puede aparecer como "presupuesto disponible", "presupuesto máximo", "monto
-estimado", "monto total estimado", "valor referencial", "disponibilidad presupuestaria", "estimación en
-base a", "montos de la contratación", "no podrá exceder", etc.
-No es presupuesto: multas, garantías (seriedad, fiel cumplimiento), pólizas, umbrales legales en UTM
-("igual o superior a 1.000 UTM"), requisitos de patrimonio/facturación, precios unitarios ni montos de ejemplo.
-Si hay montos por ítem o por año y también un total, devuelve el total. Si ningún fragmento indica el
-presupuesto con claridad, responde encontrado=false. No inventes montos que no estén en los fragmentos.`;
-
-export async function arbitrarConIA({ apiKey, modelo, licitacion, rank }) {
-  const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 120_000 });
-  const fragmentos = rank.slice(0, 12).map((c, i) =>
-    `[${i + 1}] Documento: ${c.documento}\nMonto detectado: ${c.valor} ${c.moneda} (aparece ${c.menciones} vez/veces)\n«${c.cita}»`).join('\n\n');
-  const response = await client.messages.parse({
-    model: modelo,
-    max_tokens: 4000,
-    output_config: { effort: 'low', format: zodOutputFormat(ResultadoIA) },
-    system: SYSTEM_IA,
-    messages: [{
-      role: 'user',
-      content: `Licitación ${licitacion.id}: ${licitacion.nombre}\n${licitacion.descripcion || ''}\n\nFragmentos:\n\n${fragmentos}`,
-    }],
-  });
-  if (response.stop_reason === 'refusal') throw new Error('El modelo rechazó la solicitud.');
-  const r = response.parsed_output;
-  if (!r) throw new Error('Respuesta sin formato válido.');
+function desdeIA(ia, r, origen) {
   if (!r.encontrado || !r.monto) return null;
-  const origen = r.fragmento ? rank[r.fragmento - 1] : rank.find(c => c.valor === r.monto);
   return {
-    valor: r.monto, moneda: r.moneda || 'CLP', fuente: 'ia', confianza: r.confianza,
+    valor: r.monto, moneda: r.moneda || 'CLP', fuente: ia.proveedor, confianza: r.confianza,
     documento: origen?.documento || null, cita: origen?.cita || r.razon,
     impuestos: r.impuestos === 'no_indica' ? null : r.impuestos, tipo: r.tipo,
   };
 }
 
-const MAX_PDF_IA_BYTES = 30 * 1024 * 1024;
+export async function arbitrarConIA(ia, licitacion, rank) {
+  const r = await consultarFragmentos(ia, licitacion, rank);
+  return desdeIA(ia, r, r.fragmento ? rank[r.fragmento - 1] : rank.find(c => c.valor === r.monto));
+}
 
-/** Último recurso: Claude lee directamente un PDF escaneado (sin texto extraíble). */
-export async function leerPdfConIA({ apiKey, modelo, licitacion, archivo }) {
-  const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 300_000 });
-  const data = fs.readFileSync(archivo.local_path).toString('base64');
-  const response = await client.messages.parse({
-    model: modelo,
-    max_tokens: 4000,
-    output_config: { effort: 'low', format: zodOutputFormat(ResultadoIA) },
-    system: SYSTEM_IA,
-    messages: [{
-      role: 'user',
-      content: [
-        { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } },
-        { type: 'text', text: `Licitación ${licitacion.id}: ${licitacion.nombre}\nEl documento adjunto ("${archivo.nombre}") es parte de sus bases. No hay fragmentos numerados: deja "fragmento" en null y explica en "razon" dónde aparece el monto (sección o página) citando la frase.` },
-      ],
-    }],
-  });
-  if (response.stop_reason === 'refusal') throw new Error('El modelo rechazó la solicitud.');
-  const r = response.parsed_output;
-  if (!r) throw new Error('Respuesta sin formato válido.');
-  if (!r.encontrado || !r.monto) return null;
-  return {
-    valor: r.monto, moneda: r.moneda || 'CLP', fuente: 'ia', confianza: r.confianza,
-    documento: archivo.nombre, cita: r.razon, impuestos: r.impuestos === 'no_indica' ? null : r.impuestos, tipo: r.tipo,
-  };
+export async function leerPdfConIA(ia, licitacion, archivo) {
+  const r = await consultarPdf(ia, licitacion, archivo);
+  return desdeIA(ia, r, { documento: archivo.nombre, cita: r.razon });
 }
 
 /* ---------------- Orquestación ---------------- */
@@ -300,7 +242,7 @@ export async function leerPdfConIA({ apiKey, modelo, licitacion, archivo }) {
  * Calcula el presupuesto de una licitación.
  * @param lic      fila de licitación (id, nombre, descripcion, monto, detalle)
  * @param archivos [{ nombre, local_path }]
- * @param ia       { apiKey, modelo } o null para no usar Claude
+ * @param ia       configIA() o null para no usar IA
  */
 export async function calcularPresupuesto(lic, archivos, ia, log = () => {}) {
   const ficha = desdeFicha(lic.detalle, lic.monto || '');
@@ -333,10 +275,10 @@ export async function calcularPresupuesto(lic, archivos, ia, log = () => {}) {
     resultado = { ...rank[0], fuente: 'documento', confianza: conf };
   } else if (ia?.apiKey && rank.length) {
     try {
-      resultado = await arbitrarConIA({ apiKey: ia.apiKey, modelo: ia.modelo, licitacion: lic, rank });
-      if (resultado) log(`   🤖 Claude eligió ${resultado.moneda} ${resultado.valor.toLocaleString('es-CL')} (${resultado.confianza})`);
+      resultado = await arbitrarConIA(ia, lic, rank);
+      if (resultado) log(`   🤖 ${ia.nombre} eligió ${resultado.moneda} ${resultado.valor.toLocaleString('es-CL')} (${resultado.confianza})`);
     } catch (e) {
-      log(`   ✗ Claude: ${e.message}`);
+      log(`   ✗ ${ia.nombre}: ${e.message}`);
       resultado = null;
     }
     if (!resultado) resultado = { ...rank[0], fuente: 'documento', confianza: 'baja' };
@@ -344,34 +286,28 @@ export async function calcularPresupuesto(lic, archivos, ia, log = () => {}) {
     resultado = { ...rank[0], fuente: 'documento', confianza: conf };
   }
 
-  // Sin monto y con PDFs escaneados: Claude lee el más probable (bases/resolución primero)
+  // Sin monto y con PDFs escaneados: la IA lee el más probable (bases/resolución primero)
   if (!resultado && escaneados.length && ia?.apiKey) {
     const pdf = escaneados
       .filter(a => fs.statSync(a.local_path).size <= MAX_PDF_IA_BYTES)
       .sort((a, b) => pesoDocumento(b.nombre) - pesoDocumento(a.nombre))[0];
     if (pdf) {
       try {
-        log(`   🤖 Claude leyendo PDF escaneado: ${pdf.nombre}`);
-        resultado = await leerPdfConIA({ apiKey: ia.apiKey, modelo: ia.modelo, licitacion: lic, archivo: pdf });
+        log(`   🤖 ${ia.nombre} leyendo PDF escaneado: ${pdf.nombre}`);
+        resultado = await leerPdfConIA(ia, lic, pdf);
       } catch (e) {
-        log(`   ✗ Claude: ${e.message}`);
+        log(`   ✗ ${ia.nombre}: ${e.message}`);
       }
     }
   }
 
   if (!resultado && escaneados.length) {
-    nota = `${escaneados.length} PDF escaneado(s) sin texto` + (ia?.apiKey ? '' : '; configura la API de Claude para leerlos');
+    nota = `${escaneados.length} PDF escaneado(s) sin texto` + (ia?.apiKey ? '' : '; configura Claude o Gemini para leerlos');
   }
   return { resultado, candidatos: top, nota };
 }
 
 /* ---------------- Integración con la base de datos ---------------- */
-
-export function configIA() {
-  const s = getSettings();
-  const apiKey = s.anthropicApiKey || process.env.ANTHROPIC_API_KEY || '';
-  return apiKey ? { apiKey, modelo: s.iaModelo || 'claude-opus-5-5' } : null;
-}
 
 /** Recalcula y guarda el presupuesto de una licitación con lo que haya en la ficha y en disco. */
 export async function actualizarPresupuesto(id, log = () => {}) {

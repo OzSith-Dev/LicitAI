@@ -47,7 +47,7 @@ const fmtFecha = iso => {
 
 /* ---------- Presupuesto ---------- */
 const fmtMonto = (v, m = 'CLP') => v == null ? '' : m === 'CLP' ? '$' + Number(v).toLocaleString('es-CL') : `${m} ${Number(v).toLocaleString('es-CL')}`;
-const FUENTE = { ficha: 'Ficha', documento: 'Documento', ia: 'Claude', manual: 'Manual' };
+const FUENTE = { ficha: 'Ficha', documento: 'Documento', claude: 'Claude', gemini: 'Gemini', ia: 'IA', manual: 'Manual' };
 const CONF_CLS = { alta: 'ok', media: 'warn', baja: 'danger' };
 
 function pptoResumen(l) {
@@ -344,14 +344,20 @@ async function loadConfig() {
       : 'No configurado. Los adjuntos se guardan solo en este equipo (carpeta data/adjuntos).';
   $('#btn-disconnect').hidden = !d.conectado;
 
-  $('#c-ia-modelo').value = c.iaModelo;
-  $('#c-ia-key').value = '';
-  $('#c-ia-key').placeholder = c.iaConfigurada ? (c.iaDesdeEntorno ? 'Usando ANTHROPIC_API_KEY del entorno' : '•••••••• (guardada)') : 'sk-ant-...';
-  $('#ia-status').className = 'drive-status' + (c.iaConfigurada ? ' ok' : '');
-  $('#ia-status').textContent = c.iaConfigurada
-    ? `Claude activo (${c.iaModelo}). Se usa solo cuando la ficha no trae el monto y los documentos no son concluyentes, o son escaneados.`
-    : 'Sin configurar. El presupuesto se obtiene igual desde la ficha y el texto de los documentos; Claude solo ayuda en los casos dudosos y en PDF escaneados.';
-  $('#btn-ia-borrar').hidden = !c.iaConfigurada || c.iaDesdeEntorno;
+  $('#c-ia-proveedor').value = c.iaProveedor;
+  $('#c-ia-modelo').value = c.claude.modelo;
+  $('#c-gemini-modelo').value = c.gemini.modelo;
+  for (const [id, cfg] of [['#c-ia-key', c.claude], ['#c-gemini-key', c.gemini]]) {
+    $(id).value = '';
+    $(id).placeholder = cfg.configurada ? (cfg.desdeEntorno ? 'Usando la variable de entorno' : '•••••••• (guardada)') : 'Pega aquí tu API key';
+  }
+  mostrarProveedor();
+  $('#ia-status').className = 'drive-status' + (c.iaActiva ? ' ok' : '');
+  $('#ia-status').textContent = c.iaActiva
+    ? `${c.iaActiva} activo. Se usa solo cuando la ficha no trae el monto y los documentos no son concluyentes, o son escaneados.`
+    : 'IA sin configurar. El presupuesto se obtiene igual desde la ficha y el texto de los documentos; la IA solo ayuda en los casos dudosos y en PDF escaneados.';
+  const actual = c.iaProveedor === 'gemini' ? c.gemini : c.claude;
+  $('#btn-ia-borrar').hidden = !actual.configurada || actual.desdeEntorno;
 
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   if (params.has('drive')) flash('Google Drive conectado correctamente.');
@@ -389,21 +395,33 @@ $('#btn-disconnect').addEventListener('click', async () => {
   loadConfig();
 });
 
+function mostrarProveedor() {
+  const p = $('#c-ia-proveedor').value;
+  document.querySelectorAll('[data-proveedor]').forEach(el => { el.hidden = el.dataset.proveedor !== p; });
+}
+$('#c-ia-proveedor').addEventListener('change', mostrarProveedor);
+
+const iaBody = () => ({
+  iaProveedor: $('#c-ia-proveedor').value,
+  anthropicApiKey: $('#c-ia-key').value, iaModelo: $('#c-ia-modelo').value,
+  geminiApiKey: $('#c-gemini-key').value, geminiModelo: $('#c-gemini-modelo').value,
+});
 $('#btn-save-ia').addEventListener('click', async () => {
-  await api('/api/config', { method: 'PUT', body: { anthropicApiKey: $('#c-ia-key').value, iaModelo: $('#c-ia-modelo').value } });
-  flash('Configuración de Claude guardada.');
+  await api('/api/config', { method: 'PUT', body: iaBody() });
+  flash('Configuración de IA guardada.');
   loadConfig();
 });
 $('#btn-ia-probar').addEventListener('click', async () => {
   try {
-    if ($('#c-ia-key').value) await api('/api/config', { method: 'PUT', body: { anthropicApiKey: $('#c-ia-key').value, iaModelo: $('#c-ia-modelo').value } });
+    await api('/api/config', { method: 'PUT', body: iaBody() });
     const r = await api('/api/ia/probar', { method: 'POST' });
-    flash(`Conexión con Claude OK (${r.modelo}).`);
+    flash(`Conexión con ${r.proveedor} OK (${r.modelo}).`);
     loadConfig();
-  } catch (e) { flash(e.message, true); }
+  } catch (e) { flash(e.message, true); loadConfig(); }
 });
 $('#btn-ia-borrar').addEventListener('click', async () => {
-  await api('/api/config', { method: 'PUT', body: { borrarAnthropicApiKey: true } });
+  const gem = $('#c-ia-proveedor').value === 'gemini';
+  await api('/api/config', { method: 'PUT', body: gem ? { borrarGeminiApiKey: true } : { borrarAnthropicApiKey: true } });
   flash('API key eliminada.');
   loadConfig();
 });

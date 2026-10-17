@@ -60,6 +60,7 @@ La carpeta `data/` está excluida de git (contiene datos locales y credenciales)
 |---|---|---|
 | Palabras clave y configuración | `data/app.db` | Volver a configurarlas en **Configuración** |
 | Credenciales y conexión de Google Drive | `data/app.db` | Volver a conectar (ver sección 4) |
+| API key de Claude o Gemini | `data/app.db` | Volver a pegarla en **Configuración → Presupuesto disponible** |
 | Licitaciones capturadas e historial | `data/app.db` | Se vuelven a capturar al ejecutar el bot |
 | Adjuntos descargados | `data/adjuntos/` | Se vuelven a descargar; los ya subidos a Drive siguen allí |
 
@@ -83,6 +84,8 @@ Nota: con el permiso `drive.file`, cada conexión solo ve lo que la app creó co
 | `HOST` | `127.0.0.1` | Usa `0.0.0.0` para abrirla desde otros equipos de la red |
 | `DATA_DIR` | `./data` | Carpeta de base de datos y adjuntos |
 | `HEADLESS` | `true` | `false` para ver el navegador mientras el bot trabaja |
+| `ANTHROPIC_API_KEY` | — | API key de Claude (alternativa a ingresarla en Configuración) |
+| `GEMINI_API_KEY` | — | API key de Gemini (alternativa a ingresarla en Configuración) |
 
 Ejemplo: `PORT=8080 HOST=0.0.0.0 npm start`
 

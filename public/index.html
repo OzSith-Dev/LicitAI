@@ -122,15 +122,30 @@
 
       <div class="panel">
         <h2>Presupuesto disponible</h2>
-        <p class="hint">El bot busca el presupuesto en este orden: <b>1)</b> la ficha de Mercado Público (“Monto Total Estimado”, “Presupuesto”); <b>2)</b> el texto de los adjuntos descargados (PDF, Word y ZIP), puntuando cada monto según las frases que lo rodean; <b>3)</b> Claude, solo si lo anterior no es concluyente o los PDF son escaneados. Siempre puedes corregir el valor a mano desde el detalle de cada licitación.</p>
+        <p class="hint">El bot busca el presupuesto en este orden: <b>1)</b> la ficha de Mercado Público (“Monto Total Estimado”, “Presupuesto”); <b>2)</b> el texto de los adjuntos descargados (PDF, Word y ZIP), puntuando cada monto según las frases que lo rodean; <b>3)</b> una IA (Claude o Gemini), solo si lo anterior no es concluyente o los PDF son escaneados. Siempre puedes corregir el valor a mano desde el detalle de cada licitación.</p>
         <div id="ia-status" class="drive-status"></div>
-        <div class="grid2">
-          <label>API key de Anthropic (opcional)
+        <label>Proveedor de IA
+          <select id="c-ia-proveedor">
+            <option value="claude">Claude (Anthropic)</option>
+            <option value="gemini">Gemini (Google)</option>
+          </select>
+        </label>
+        <div class="grid2" data-proveedor="claude">
+          <label>API key de Anthropic
             <input id="c-ia-key" type="password" autocomplete="off">
-            <span class="hint">Se obtiene en <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. Cada consulta a Claude tiene costo; solo se usa en los casos dudosos.</span>
+            <span class="hint">Se crea en <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. Se paga por uso, aparte de tu cuenta de claude.ai.</span>
           </label>
-          <label>Modelo
+          <label>Modelo de Claude
             <input id="c-ia-modelo" placeholder="claude-opus-5-5">
+          </label>
+        </div>
+        <div class="grid2" data-proveedor="gemini">
+          <label>API key de Gemini
+            <input id="c-gemini-key" type="password" autocomplete="off">
+            <span class="hint">Se crea en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> con tu cuenta de Google. Tiene nivel gratuito (con límites; en ese nivel Google puede usar los datos para mejorar sus productos).</span>
+          </label>
+          <label>Modelo de Gemini
+            <input id="c-gemini-modelo" placeholder="gemini-3.8-flash">
           </label>
         </div>
         <div class="actions">

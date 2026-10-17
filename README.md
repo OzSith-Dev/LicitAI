@@ -54,7 +54,10 @@ El presupuesto se nombra de muchas formas en las bases ("presupuesto disponible"
 
 1. **Ficha** de Mercado Público: "Monto Total Estimado", "Presupuesto" o el monto del listado. Es la fuente más confiable.
 2. **Documentos**: se extrae el texto de PDF, Word y ZIP, se detectan todos los montos ($, millones, UF, UTM) y cada uno se puntúa según las frases que lo rodean. Suman frases como "presupuesto disponible"; restan "multa", "garantía", "por día" o umbrales legales como "1.000 UTM". Las repeticiones del mismo valor suman confianza.
-3. **Claude** (opcional, con API key en Configuración): solo cuando no hay valor en la ficha y los documentos no son concluyentes. Recibe únicamente los mejores fragmentos, no los documentos completos. También lee directamente los PDF escaneados, que no tienen texto extraíble.
+3. **IA** (opcional, **Claude** o **Gemini**, con API key en Configuración): solo cuando no hay valor en la ficha y los documentos no son concluyentes. Recibe únicamente los mejores fragmentos, no los documentos completos. También lee directamente los PDF escaneados, que no tienen texto extraíble.
+   - Claude: API key en [platform.claude.com](https://platform.claude.com/settings/keys) (pago por uso). Modelo por defecto `claude-opus-5-5`.
+   - Gemini: API key en [Google AI Studio](https://aistudio.google.com/apikey) (tiene nivel gratuito con límites). Modelo por defecto `gemini-3.8-flash`.
+   - También se pueden entregar por variables de entorno: `ANTHROPIC_API_KEY` o `GEMINI_API_KEY`.
 
 Si la ficha y los documentos no coinciden, la app lo marca con "!". En el detalle de cada licitación se ve la cita de donde salió el monto y otros montos candidatos ("Usar este"), y se puede corregir a mano. Un valor manual no se sobrescribe en ejecuciones posteriores.
 
@@ -63,7 +66,8 @@ Si la ficha y los documentos no coinciden, la app lo marca con "!". En el detall
 ```
 src/scraper.js   bot Playwright (búsqueda, ficha, adjuntos)
 src/drive.js     OAuth2 + subida a Google Drive
-src/presupuesto.js  extracción del presupuesto (ficha, texto de documentos, Claude)
+src/presupuesto.js  extracción del presupuesto (ficha, texto de documentos, IA)
+src/ia.js        proveedores de IA (Claude y Gemini) con el mismo formato de respuesta
 src/db.js        SQLite (licitaciones, documentos, configuración, ejecuciones)
 src/runner.js    ejecución única + programación periódica
 src/server.js    API REST y servidor de la app web

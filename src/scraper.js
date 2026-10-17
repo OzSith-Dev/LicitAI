@@ -6,6 +6,7 @@ import {
   setProceso, upsertDocumento, getDocumento,
 } from './db.js';
 import { driveEnabled, ensureLicitacionFolder, uploadFile } from './drive.js';
+import { actualizarPresupuesto } from './presupuesto.js';
 
 const BASE = 'https://www.mercadopublico.cl';
 const SEARCH_PAGE = `${BASE}/Home/BusquedaLicitacion`;
@@ -16,6 +17,17 @@ const ORDEN_ULTIMAS_PUBLICADAS = '3';
 const POR_PAGINA = 10;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmtMonto = r => `${r.moneda === 'CLP' ? '$' : r.moneda + ' '}${r.valor.toLocaleString('es-CL')}`;
+
+async function presupuesto(id, log) {
+  try {
+    const { resultado, nota } = await actualizarPresupuesto(id, log);
+    if (resultado) log(`   💰 Presupuesto: ${fmtMonto(resultado)} (${resultado.fuente}, confianza ${resultado.confianza})${nota ? ' · ' + nota : ''}`);
+    else log(`   💰 Presupuesto no encontrado${nota ? ' · ' + nota : ''}`);
+  } catch (e) {
+    log(`   ✗ Presupuesto: ${e.message}`);
+  }
+}
 const safeName = s => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 150);
 
 // "16/10/2026" -> "2026-10-16" ; "19-10-2026 15:00:00" -> "2026-10-19T15:00:00"
@@ -303,6 +315,7 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
 
     // 2) Para cada licitación: ficha (popup) + adjuntos + Drive
     let bloqueado = false;
+    const procesadasAhora = new Set();
     for (const lic of porId.values()) {
       if (shouldStop()) { log('Ejecución detenida por el usuario.'); break; }
       const actual = db.prepare('SELECT proceso FROM licitaciones WHERE id = ?').get(lic.id);
@@ -348,7 +361,19 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
       } finally {
         await ficha?.close().catch(() => {});
       }
+      await presupuesto(lic.id, log);
+      procesadasAhora.add(lic.id);
       await sleep(2500);
+    }
+
+    // Licitaciones ya completas de ejecuciones anteriores que aún no tienen presupuesto calculado
+    for (const id of porId.keys()) {
+      if (shouldStop() || procesadasAhora.has(id)) continue;
+      const l = db.prepare('SELECT presupuesto_fuente, presupuesto_candidatos FROM licitaciones WHERE id = ?').get(id);
+      if (l && !l.presupuesto_fuente && !l.presupuesto_candidatos) {
+        log(`▶ ${id} · calculando presupuesto con documentos ya descargados`);
+        await presupuesto(id, log);
+      }
     }
 
     try { await sincronizarDrive(log); } catch (e) { log(`✗ Sincronización con Drive: ${e.message}`); }

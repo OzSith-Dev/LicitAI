@@ -65,6 +65,16 @@ db.exec(`
   );
 `);
 
+// Migraciones simples: columnas agregadas después de la primera versión
+const columnas = new Set(db.prepare('PRAGMA table_info(licitaciones)').all().map(c => c.name));
+for (const [col, tipo] of [
+  ['presupuesto_valor', 'REAL'], ['presupuesto_moneda', 'TEXT'], ['presupuesto_fuente', 'TEXT'],
+  ['presupuesto_confianza', 'TEXT'], ['presupuesto_documento', 'TEXT'], ['presupuesto_cita', 'TEXT'],
+  ['presupuesto_impuestos', 'TEXT'], ['presupuesto_nota', 'TEXT'], ['presupuesto_candidatos', 'TEXT'],
+]) {
+  if (!columnas.has(col)) db.exec(`ALTER TABLE licitaciones ADD COLUMN ${col} ${tipo}`);
+}
+
 const DEFAULTS = {
   keywords: '[]',
   maxPorKeyword: '20',
@@ -76,6 +86,8 @@ const DEFAULTS = {
   driveTokens: '',
   driveRuta: 'MercadoPublico/Licitaciones',
   driveEmail: '',
+  anthropicApiKey: '',
+  iaModelo: 'claude-opus-5-5',
 };
 
 export function getSettings() {
@@ -156,6 +168,34 @@ export function getDocumento(licitacionId, nombre) {
   return db.prepare('SELECT * FROM documentos WHERE licitacion_id = ? AND nombre = ?').get(licitacionId, nombre);
 }
 
+/** Guarda el resultado del cálculo. Un valor ingresado a mano no se sobrescribe. */
+export function setPresupuesto(id, { resultado, candidatos, nota }, { forzar = false } = {}) {
+  const actual = db.prepare('SELECT presupuesto_fuente FROM licitaciones WHERE id = ?').get(id);
+  const r = resultado || {};
+  if (actual?.presupuesto_fuente === 'manual' && !forzar) {
+    db.prepare('UPDATE licitaciones SET presupuesto_candidatos = ?, presupuesto_nota = ? WHERE id = ?')
+      .run(JSON.stringify(candidatos || []), nota, id);
+    return;
+  }
+  db.prepare(`
+    UPDATE licitaciones SET presupuesto_valor = ?, presupuesto_moneda = ?, presupuesto_fuente = ?,
+      presupuesto_confianza = ?, presupuesto_documento = ?, presupuesto_cita = ?, presupuesto_impuestos = ?,
+      presupuesto_nota = ?, presupuesto_candidatos = ?
+    WHERE id = ?
+  `).run(r.valor ?? null, r.moneda ?? null, r.fuente ?? null, r.confianza ?? null, r.documento ?? null,
+    r.cita ?? null, r.impuestos ?? null, nota ?? null, JSON.stringify(candidatos || []), id);
+}
+
+export function getLicitacion(id) {
+  const l = db.prepare('SELECT * FROM licitaciones WHERE id = ?').get(id);
+  if (!l) return null;
+  return {
+    ...l,
+    detalle: l.detalle_json ? JSON.parse(l.detalle_json) : {},
+    documentos: db.prepare('SELECT * FROM documentos WHERE licitacion_id = ? ORDER BY id').all(id),
+  };
+}
+
 export function listLicitaciones() {
   const lics = db.prepare('SELECT * FROM licitaciones ORDER BY fecha_publicacion DESC, created_at DESC').all();
   const docs = db.prepare('SELECT * FROM documentos ORDER BY id').all();
@@ -169,6 +209,7 @@ export function listLicitaciones() {
     keywords: l.keywords ? l.keywords.split('|') : [],
     detalle: l.detalle_json ? JSON.parse(l.detalle_json) : {},
     detalle_json: undefined,
+    presupuesto_candidatos: l.presupuesto_candidatos ? JSON.parse(l.presupuesto_candidatos) : [],
     documentos: byLic.get(l.id) || [],
   }));
 }

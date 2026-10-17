@@ -7,7 +7,8 @@ Bot + app web que:
 3. Abre cada licitación (ventana emergente de la ficha) y lee el **responsable**, la **fecha de cierre** y los **días que faltan para el cierre**, además del resto de la ficha.
 4. Entra a **Ver adjuntos** y descarga cada anexo.
 5. Sube los adjuntos a **Google Drive** (una subcarpeta por licitación dentro de la ruta que configures).
-6. Muestra todo en un listado dinámico con filtros, días al cierre en vivo y links a cada documento.
+6. Obtiene el **presupuesto máximo/disponible** de cada licitación (ver abajo).
+7. Muestra todo en un listado dinámico con filtros, días al cierre en vivo y links a cada documento.
 
 ## Requisitos
 
@@ -47,11 +48,22 @@ La app usa el permiso `drive.file`: solo ve los archivos y carpetas que ella mis
 
 Sin Drive conectado, los adjuntos quedan en `data/adjuntos/<ID>/` y la app los enlaza localmente.
 
+## Presupuesto disponible
+
+El presupuesto se nombra de muchas formas en las bases ("presupuesto disponible", "monto estimado", "estimación en base a", "valor referencial", "no podrá exceder"…), así que se obtiene por capas (`src/presupuesto.js`):
+
+1. **Ficha** de Mercado Público: "Monto Total Estimado", "Presupuesto" o el monto del listado. Es la fuente más confiable.
+2. **Documentos**: se extrae el texto de PDF, Word y ZIP, se detectan todos los montos ($, millones, UF, UTM) y cada uno se puntúa según las frases que lo rodean. Suman frases como "presupuesto disponible"; restan "multa", "garantía", "por día" o umbrales legales como "1.000 UTM". Las repeticiones del mismo valor suman confianza.
+3. **Claude** (opcional, con API key en Configuración): solo cuando no hay valor en la ficha y los documentos no son concluyentes. Recibe únicamente los mejores fragmentos, no los documentos completos. También lee directamente los PDF escaneados, que no tienen texto extraíble.
+
+Si la ficha y los documentos no coinciden, la app lo marca con "!". En el detalle de cada licitación se ve la cita de donde salió el monto y otros montos candidatos ("Usar este"), y se puede corregir a mano. Un valor manual no se sobrescribe en ejecuciones posteriores.
+
 ## Estructura
 
 ```
 src/scraper.js   bot Playwright (búsqueda, ficha, adjuntos)
 src/drive.js     OAuth2 + subida a Google Drive
+src/presupuesto.js  extracción del presupuesto (ficha, texto de documentos, Claude)
 src/db.js        SQLite (licitaciones, documentos, configuración, ejecuciones)
 src/runner.js    ejecución única + programación periódica
 src/server.js    API REST y servidor de la app web

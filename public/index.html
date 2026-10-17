@@ -53,6 +53,7 @@
         <select id="f-orden">
           <option value="publicacion">Últimas publicadas</option>
           <option value="cierre">Próximas a cerrar</option>
+          <option value="presupuesto">Mayor presupuesto</option>
           <option value="docs">Más documentos</option>
         </select>
         <label class="check"><input type="checkbox" id="f-fav"> Favoritas</label>
@@ -117,6 +118,29 @@
           <button class="btn primary" id="btn-connect" type="button">Conectar con Google</button>
           <button class="btn danger ghost" id="btn-disconnect" type="button">Desconectar</button>
         </div>
+      </div>
+
+      <div class="panel">
+        <h2>Presupuesto disponible</h2>
+        <p class="hint">El bot busca el presupuesto en este orden: <b>1)</b> la ficha de Mercado Público (“Monto Total Estimado”, “Presupuesto”); <b>2)</b> el texto de los adjuntos descargados (PDF, Word y ZIP), puntuando cada monto según las frases que lo rodean; <b>3)</b> Claude, solo si lo anterior no es concluyente o los PDF son escaneados. Siempre puedes corregir el valor a mano desde el detalle de cada licitación.</p>
+        <div id="ia-status" class="drive-status"></div>
+        <div class="grid2">
+          <label>API key de Anthropic (opcional)
+            <input id="c-ia-key" type="password" autocomplete="off">
+            <span class="hint">Se obtiene en <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. Cada consulta a Claude tiene costo; solo se usa en los casos dudosos.</span>
+          </label>
+          <label>Modelo
+            <input id="c-ia-modelo" placeholder="claude-opus-5-5">
+          </label>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btn-save-ia" type="button">Guardar</button>
+          <button class="btn" id="btn-ia-probar" type="button">Probar conexión</button>
+          <button class="btn danger ghost" id="btn-ia-borrar" type="button">Borrar API key</button>
+          <span class="spacer"></span>
+          <button class="btn primary" id="btn-recalc-todos" type="button">Recalcular presupuestos de todas</button>
+        </div>
+        <p class="hint" id="recalc-status"></p>
       </div>
     </section>
 

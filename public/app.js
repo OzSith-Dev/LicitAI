@@ -45,6 +45,49 @@ const fmtFecha = iso => {
   return d.toLocaleString('es-CL', opts);
 };
 
+/* ---------- Presupuesto ---------- */
+const fmtMonto = (v, m = 'CLP') => v == null ? '' : m === 'CLP' ? '$' + Number(v).toLocaleString('es-CL') : `${m} ${Number(v).toLocaleString('es-CL')}`;
+const FUENTE = { ficha: 'Ficha', documento: 'Documento', ia: 'Claude', manual: 'Manual' };
+const CONF_CLS = { alta: 'ok', media: 'warn', baja: 'danger' };
+
+function pptoResumen(l) {
+  if (l.presupuesto_valor == null) {
+    const rango = l.monto && l.monto !== '$' ? l.monto : '';
+    return `<span class="muted">No encontrado</span>${rango ? `<div class="hint">${esc(rango)}</div>` : ''}`;
+  }
+  const conf = l.presupuesto_fuente === 'manual' ? 'ok' : CONF_CLS[l.presupuesto_confianza] || '';
+  return `<span class="ppto-val" title="${esc(l.presupuesto_cita || '')}">${esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda))}</span>
+    <div class="ppto-tags">
+      <span class="badge ${conf}">${esc(FUENTE[l.presupuesto_fuente] || l.presupuesto_fuente)}${l.presupuesto_fuente !== 'manual' && l.presupuesto_confianza ? ' · ' + esc(l.presupuesto_confianza) : ''}</span>
+      ${l.presupuesto_impuestos ? `<span class="hint">${l.presupuesto_impuestos === 'incluidos' ? 'IVA incl.' : 'sin IVA'}</span>` : ''}
+      ${l.presupuesto_nota ? '<span class="badge warn" title="' + esc(l.presupuesto_nota) + '">!</span>' : ''}
+    </div>`;
+}
+
+function pptoDetalle(l) {
+  const cands = (l.presupuesto_candidatos || []).filter(c => !(c.valor === l.presupuesto_valor && c.moneda === l.presupuesto_moneda));
+  return `<div class="ppto-box">
+    <h4>Presupuesto</h4>
+    ${l.presupuesto_valor != null ? `
+      <p><b>${esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda))}</b> · fuente: ${esc(FUENTE[l.presupuesto_fuente] || '')}${l.presupuesto_documento ? ` (${esc(l.presupuesto_documento)})` : ''}${l.presupuesto_confianza && l.presupuesto_fuente !== 'manual' ? ` · confianza ${esc(l.presupuesto_confianza)}` : ''}${l.presupuesto_impuestos ? ` · impuestos ${esc(l.presupuesto_impuestos)}` : ''}</p>
+      ${l.presupuesto_cita ? `<blockquote>${esc(l.presupuesto_cita)}</blockquote>` : ''}` : '<p class="muted">No se encontró el presupuesto en la ficha ni en los documentos.</p>'}
+    ${l.presupuesto_nota ? `<p class="doc-err">${esc(l.presupuesto_nota)}</p>` : ''}
+    ${cands.length ? `<details><summary>Otros montos encontrados en los documentos (${cands.length})</summary>
+      ${cands.map((c, i) => `<div class="cand">
+        <div><b>${esc(fmtMonto(c.valor, c.moneda))}</b> <span class="hint">puntaje ${c.puntaje} · ${c.menciones} mención(es) · ${esc(c.documento)}</span>
+        <div class="hint">«${esc(c.cita)}»</div></div>
+        <button class="btn sm" data-act="ppto-usar" data-i="${(l.presupuesto_candidatos || []).indexOf(c)}">Usar este</button>
+      </div>`).join('')}</details>` : ''}
+    <div class="ppto-edit">
+      <input class="ppto-input" inputmode="decimal" placeholder="Corregir monto, ej. 45.000.000">
+      <select class="ppto-moneda"><option>CLP</option><option>UF</option><option>UTM</option><option>USD</option></select>
+      <button class="btn sm" data-act="ppto-guardar">Guardar</button>
+      <button class="btn sm ghost" data-act="ppto-recalc">Recalcular</button>
+      ${l.presupuesto_fuente === 'manual' ? '<button class="btn sm ghost" data-act="ppto-auto">Volver a automático</button>' : ''}
+    </div>
+  </div>`;
+}
+
 /* ---------- Licitaciones ---------- */
 let licitaciones = [];
 const abiertos = new Set();
@@ -71,7 +114,7 @@ function filtradas() {
     if (kw && !l.keywords.includes(kw)) return false;
     if (fav && !l.favorita) return false;
     if (texto) {
-      const hay = [l.id, l.nombre, l.descripcion, l.organismo, l.responsable, ...l.documentos.map(d => d.nombre)].join(' ').toLowerCase();
+      const hay = [l.id, l.nombre, l.descripcion, l.organismo, l.responsable, l.presupuesto_valor, ...l.documentos.map(d => d.nombre)].join(' ').toLowerCase();
       if (!hay.includes(texto)) return false;
     }
     return true;
@@ -81,6 +124,7 @@ function filtradas() {
     publicacion: (a, b) => (b.fecha_publicacion || '').localeCompare(a.fecha_publicacion || '') || b.created_at.localeCompare(a.created_at),
     cierre: (a, b) => (a.fecha_cierre || '9').localeCompare(b.fecha_cierre || '9'),
     docs: (a, b) => b.documentos.length - a.documentos.length,
+    presupuesto: (a, b) => (b.presupuesto_moneda === 'CLP' ? b.presupuesto_valor : -1) - (a.presupuesto_moneda === 'CLP' ? a.presupuesto_valor : -1),
   }[orden];
   return list.sort(key);
 }
@@ -141,10 +185,11 @@ function card(l) {
       <div><dt>Responsable</dt><dd>${l.responsable_url ? `<a href="${esc(l.responsable_url)}" target="_blank" rel="noopener">${esc(l.responsable)}</a>` : esc(l.responsable || l.organismo || '—')}</dd></div>
       <div><dt>Fecha de cierre</dt><dd>${esc(fmtFecha(l.fecha_cierre))}</dd></div>
       <div><dt>Publicada</dt><dd>${esc(fmtFecha(l.fecha_publicacion))}</dd></div>
-      <div><dt>Monto</dt><dd>${esc(l.monto && l.monto !== '$' ? l.monto : 'No informado')}</dd></div>
+      <div><dt>Presupuesto</dt><dd>${pptoResumen(l)}</dd></div>
     </dl>
     <div class="chips">${l.keywords.map(k => `<span class="chip">${esc(k)}</span>`).join('')}${l.tipo ? `<span class="chip">${esc(l.tipo)}</span>` : ''}</div>
     ${open ? `
+      ${pptoDetalle(l)}
       <div class="docs">${l.documentos.length ? l.documentos.map(docRow).join('') : '<div class="doc"><span></span><div class="doc-sub">Sin documentos descargados</div></div>'}</div>
       ${detalle.length ? `<div class="detalle"><table>${detalle.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></div>` : ''}
     ` : ''}
@@ -178,6 +223,27 @@ $('#lista').addEventListener('click', async e => {
   } else if (btn.dataset.act === 'fav') {
     lic.favorita = lic.favorita ? 0 : 1;
     await api(`/api/licitaciones/${encodeURIComponent(id)}`, { method: 'PATCH', body: { favorita: lic.favorita } });
+  } else if (btn.dataset.act.startsWith('ppto-')) {
+    const card = btn.closest('.card');
+    const url = `/api/licitaciones/${encodeURIComponent(id)}`;
+    try {
+      btn.disabled = true;
+      if (btn.dataset.act === 'ppto-usar') {
+        const c = lic.presupuesto_candidatos[Number(btn.dataset.i)];
+        await api(url, { method: 'PATCH', body: { presupuesto: { valor: c.valor, moneda: c.moneda, documento: c.documento, cita: c.cita, impuestos: c.impuestos } } });
+      } else if (btn.dataset.act === 'ppto-guardar') {
+        const raw = card.querySelector('.ppto-input').value.trim();
+        const valor = Number(raw.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, ''));
+        if (!(valor > 0)) { alert('Ingresa un monto válido, por ejemplo 45.000.000'); btn.disabled = false; return; }
+        await api(url, { method: 'PATCH', body: { presupuesto: { valor, moneda: card.querySelector('.ppto-moneda').value } } });
+      } else if (btn.dataset.act === 'ppto-recalc') {
+        await api(`${url}/presupuesto`, { method: 'POST' });
+      } else if (btn.dataset.act === 'ppto-auto') {
+        await api(url, { method: 'PATCH', body: { presupuesto: null } });
+      }
+    } catch (err) { alert(err.message); }
+    await loadLicitaciones();
+    return;
   } else if (btn.dataset.act === 'del') {
     if (!confirm(`¿Quitar ${id} de la lista? Si vuelve a aparecer en una búsqueda, el bot la capturará de nuevo.`)) return;
     await api(`/api/licitaciones/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -278,6 +344,15 @@ async function loadConfig() {
       : 'No configurado. Los adjuntos se guardan solo en este equipo (carpeta data/adjuntos).';
   $('#btn-disconnect').hidden = !d.conectado;
 
+  $('#c-ia-modelo').value = c.iaModelo;
+  $('#c-ia-key').value = '';
+  $('#c-ia-key').placeholder = c.iaConfigurada ? (c.iaDesdeEntorno ? 'Usando ANTHROPIC_API_KEY del entorno' : '•••••••• (guardada)') : 'sk-ant-...';
+  $('#ia-status').className = 'drive-status' + (c.iaConfigurada ? ' ok' : '');
+  $('#ia-status').textContent = c.iaConfigurada
+    ? `Claude activo (${c.iaModelo}). Se usa solo cuando la ficha no trae el monto y los documentos no son concluyentes, o son escaneados.`
+    : 'Sin configurar. El presupuesto se obtiene igual desde la ficha y el texto de los documentos; Claude solo ayuda en los casos dudosos y en PDF escaneados.';
+  $('#btn-ia-borrar').hidden = !c.iaConfigurada || c.iaDesdeEntorno;
+
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   if (params.has('drive')) flash('Google Drive conectado correctamente.');
   if (params.has('drive_error')) flash('No se pudo conectar Google Drive: ' + params.get('drive_error'), true);
@@ -312,6 +387,37 @@ $('#btn-disconnect').addEventListener('click', async () => {
   await api('/api/drive/disconnect', { method: 'POST' });
   flash('Google Drive desconectado.');
   loadConfig();
+});
+
+$('#btn-save-ia').addEventListener('click', async () => {
+  await api('/api/config', { method: 'PUT', body: { anthropicApiKey: $('#c-ia-key').value, iaModelo: $('#c-ia-modelo').value } });
+  flash('Configuración de Claude guardada.');
+  loadConfig();
+});
+$('#btn-ia-probar').addEventListener('click', async () => {
+  try {
+    if ($('#c-ia-key').value) await api('/api/config', { method: 'PUT', body: { anthropicApiKey: $('#c-ia-key').value, iaModelo: $('#c-ia-modelo').value } });
+    const r = await api('/api/ia/probar', { method: 'POST' });
+    flash(`Conexión con Claude OK (${r.modelo}).`);
+    loadConfig();
+  } catch (e) { flash(e.message, true); }
+});
+$('#btn-ia-borrar').addEventListener('click', async () => {
+  await api('/api/config', { method: 'PUT', body: { borrarAnthropicApiKey: true } });
+  flash('API key eliminada.');
+  loadConfig();
+});
+$('#btn-recalc-todos').addEventListener('click', async () => {
+  try {
+    await api('/api/presupuestos', { method: 'POST' });
+    const el = $('#recalc-status');
+    const tick = async () => {
+      const r = await api('/api/presupuestos');
+      el.textContent = r.corriendo ? `Recalculando… ${r.hechos} de ${r.total}` : `Listo: ${r.hechos} licitaciones recalculadas.`;
+      if (r.corriendo) setTimeout(tick, 1500);
+    };
+    tick();
+  } catch (e) { flash(e.message, true); }
 });
 
 /* ---------- Ejecuciones ---------- */

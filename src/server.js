@@ -1,6 +1,8 @@
 import path from 'node:path';
 import express from 'express';
-import { DOWNLOADS_DIR, db, getSettings, setSetting, getKeywords, listLicitaciones } from './db.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { DOWNLOADS_DIR, db, getSettings, setSetting, getKeywords, listLicitaciones, setPresupuesto } from './db.js';
+import { actualizarPresupuesto, configIA } from './presupuesto.js';
 import { driveStatus, getAuthUrl, handleOAuthCallback, disconnect } from './drive.js';
 import { runState, startRun, stopRun, scheduleRuns } from './runner.js';
 
@@ -27,9 +29,69 @@ app.get('/api/licitaciones', (req, res) => {
   res.json(lics);
 });
 
-app.patch('/api/licitaciones/:id', wrap((req, res) => {
-  if ('favorita' in req.body) db.prepare('UPDATE licitaciones SET favorita = ? WHERE id = ?').run(req.body.favorita ? 1 : 0, req.params.id);
+app.patch('/api/licitaciones/:id', wrap(async (req, res) => {
+  const id = req.params.id;
+  if ('favorita' in req.body) db.prepare('UPDATE licitaciones SET favorita = ? WHERE id = ?').run(req.body.favorita ? 1 : 0, id);
+  if ('presupuesto' in req.body) {
+    const p = req.body.presupuesto;
+    if (p === null) {
+      // Quitar la corrección manual y volver al cálculo automático
+      db.prepare("UPDATE licitaciones SET presupuesto_fuente = NULL WHERE id = ? AND presupuesto_fuente = 'manual'").run(id);
+      await actualizarPresupuesto(id);
+    } else {
+      const valor = Number(p.valor);
+      if (!(valor > 0)) throw new Error('Monto inválido.');
+      const prev = db.prepare('SELECT presupuesto_candidatos, presupuesto_nota FROM licitaciones WHERE id = ?').get(id);
+      setPresupuesto(id, {
+        resultado: {
+          valor, moneda: p.moneda || 'CLP', fuente: 'manual', confianza: 'alta',
+          documento: p.documento || null, cita: p.cita || 'Ingresado manualmente', impuestos: p.impuestos || null,
+        },
+        candidatos: prev?.presupuesto_candidatos ? JSON.parse(prev.presupuesto_candidatos) : [],
+        nota: prev?.presupuesto_nota ?? null,
+      }, { forzar: true });
+    }
+  }
   res.json({ ok: true });
+}));
+
+app.post('/api/licitaciones/:id/presupuesto', wrap(async (req, res) => {
+  res.json(await actualizarPresupuesto(req.params.id));
+}));
+
+// Recalcular todos (en segundo plano: puede tardar con muchos PDF o con Claude)
+const recalculo = { corriendo: false, hechos: 0, total: 0 };
+app.get('/api/presupuestos', (req, res) => res.json(recalculo));
+app.post('/api/presupuestos', wrap(async (req, res) => {
+  if (recalculo.corriendo) throw new Error('Ya se están recalculando.');
+  if (runState().corriendo) throw new Error('Espera a que termine el bot.');
+  const ids = db.prepare('SELECT id FROM licitaciones').all().map(r => r.id);
+  Object.assign(recalculo, { corriendo: true, hechos: 0, total: ids.length });
+  res.json(recalculo);
+  for (const id of ids) {
+    await actualizarPresupuesto(id, console.log).catch(e => console.error(id, e.message));
+    recalculo.hechos++;
+  }
+  recalculo.corriendo = false;
+}));
+
+app.post('/api/ia/probar', wrap(async (req, res) => {
+  const ia = configIA();
+  if (!ia) throw new Error('No hay API key configurada.');
+  const client = new Anthropic({ apiKey: ia.apiKey, maxRetries: 0, timeout: 60_000 });
+  try {
+    await client.messages.create({
+      model: ia.modelo, max_tokens: 200, output_config: { effort: 'low' },
+      messages: [{ role: 'user', content: 'Responde solo: ok' }],
+    });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error('API key inválida.');
+    if (e instanceof Anthropic.NotFoundError) throw new Error(`El modelo "${ia.modelo}" no existe o no está disponible para tu cuenta.`);
+    if (e instanceof Anthropic.RateLimitError) throw new Error('Límite de uso alcanzado; intenta más tarde.');
+    if (e instanceof Anthropic.APIError) throw new Error(`Error de la API (${e.status}): ${e.message}`);
+    throw e;
+  }
+  res.json({ ok: true, modelo: ia.modelo });
 }));
 
 app.delete('/api/licitaciones/:id', wrap((req, res) => {
@@ -51,6 +113,9 @@ app.get('/api/config', (req, res) => {
     driveRuta: s.driveRuta,
     drive: driveStatus(),
     redirectUriSugerida: `http://localhost:${PORT}/oauth2callback`,
+    iaConfigurada: Boolean(configIA()),
+    iaDesdeEntorno: !s.anthropicApiKey && Boolean(process.env.ANTHROPIC_API_KEY),
+    iaModelo: s.iaModelo,
   });
 });
 
@@ -66,6 +131,9 @@ app.put('/api/config', wrap((req, res) => {
   if (b.driveRuta != null) setSetting('driveRuta', String(b.driveRuta).trim() || 'MercadoPublico/Licitaciones');
   if (b.driveClientId != null) setSetting('driveClientId', String(b.driveClientId).trim());
   if (b.driveClientSecret) setSetting('driveClientSecret', String(b.driveClientSecret).trim());
+  if (b.anthropicApiKey) setSetting('anthropicApiKey', String(b.anthropicApiKey).trim());
+  if (b.borrarAnthropicApiKey) setSetting('anthropicApiKey', '');
+  if (b.iaModelo) setSetting('iaModelo', String(b.iaModelo).trim());
   res.json({ ok: true });
 }));
 

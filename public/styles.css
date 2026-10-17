@@ -175,6 +175,22 @@ label input, label select { margin-top: 4px; font-weight: 400; }
 .detalle td { padding: 5px 8px; border-top: 1px solid var(--border); vertical-align: top; }
 .detalle td:first-child { color: var(--muted); width: 38%; }
 
+.muted { color: var(--muted); }
+.ppto-val { font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ppto-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 2px; }
+.ppto-tags .hint { margin: 0; }
+.ppto-box { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.ppto-box h4 { margin: 0 0 6px; }
+.ppto-box p { margin: 4px 0; }
+.ppto-box blockquote { margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--surface); font-size: .88rem; color: var(--muted); }
+.ppto-box details { margin: 8px 0; }
+.ppto-box summary { cursor: pointer; color: var(--accent); font-size: .9rem; }
+.cand { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--border); }
+.cand .hint { margin: 0; overflow-wrap: anywhere; }
+.ppto-edit { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.ppto-edit input { flex: 1; min-width: 180px; width: auto; }
+.ppto-edit select { width: auto; }
+
 /* Paneles de configuración */
 .panel {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);

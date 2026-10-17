@@ -268,8 +268,8 @@ async function pollRun() {
     $('#run-text').textContent = s.corriendo
       ? `Bot trabajando… ${ultima.replace(/^\[[^\]]+\]\s*/, '')}`
       : s.resumen && !s.resumen.error
-        ? `Última ejecución: ${s.resumen.encontradas} encontradas · ${s.resumen.procesadas} procesadas · ${s.resumen.documentos} documentos`
-          + (s.resumen.bloqueado ? ' · adjuntos bloqueados temporalmente por Mercado Público, reintenta más tarde' : '')
+        ? `Última ejecución: ${s.resumen.encontradas} encontradas · ${s.resumen.fichas ?? s.resumen.procesadas} fichas leídas · ${s.resumen.documentos} documentos`
+          + (s.resumen.pendientes ? ` · ${s.resumen.pendientes} con adjuntos pendientes (bloqueo de Mercado Público)` : '')
         : s.resumen?.error ? `Última ejecución con error: ${s.resumen.error}` : 'Bot detenido';
     if (logVisible) {
       const el = $('#livelog');
@@ -445,7 +445,7 @@ async function loadEjecuciones() {
   $('#tabla-ejecuciones tbody').innerHTML = rows.map(r => `<tr>
     <td>${r.id}</td><td>${esc(r.inicio)}</td><td>${esc(r.fin || '—')}</td>
     <td><span class="badge ${cls[r.estado] || ''}">${esc(r.estado)}</span></td>
-    <td>${r.resumen ? (r.resumen.error ? esc(r.resumen.error) : `${r.resumen.encontradas} encontradas · ${r.resumen.procesadas} procesadas · ${r.resumen.documentos} docs · ${r.resumen.errores} errores${r.resumen.bloqueado ? ' · bloqueado (403)' : ''}`) : '—'}</td>
+    <td>${r.resumen ? (r.resumen.error ? esc(r.resumen.error) : `${r.resumen.encontradas} encontradas · ${r.resumen.fichas ?? r.resumen.procesadas} fichas · ${r.resumen.documentos} docs · ${r.resumen.errores} errores${r.resumen.pendientes ? ` · ${r.resumen.pendientes} adjuntos pendientes` : r.resumen.bloqueado ? ' · bloqueado (403)' : ''}`) : '—'}</td>
     <td><button class="btn sm" data-log="${r.id}">Ver log</button></td>
   </tr>`).join('') || '<tr><td colspan="6">Sin ejecuciones todavía.</td></tr>';
 }

@@ -24,8 +24,10 @@ async function presupuesto(id, log) {
     const { resultado, nota } = await actualizarPresupuesto(id, log);
     if (resultado) log(`   💰 Presupuesto: ${fmtMonto(resultado)} (${resultado.fuente}, confianza ${resultado.confianza})${nota ? ' · ' + nota : ''}`);
     else log(`   💰 Presupuesto no encontrado${nota ? ' · ' + nota : ''}`);
+    return Boolean(resultado);
   } catch (e) {
     log(`   ✗ Presupuesto: ${e.message}`);
+    return false;
   }
 }
 const safeName = s => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 150);
@@ -144,7 +146,7 @@ async function leerFicha(page) {
 }
 
 export class SitioBloqueado extends Error {}
-const MSG_BLOQUEO = 'Mercado Público bloqueó temporalmente los adjuntos (403); se reintentará en la próxima ejecución.';
+const MSG_BLOQUEO = 'Mercado Público bloqueó los adjuntos (403, verificación anti-bots); se reintentará en la próxima ejecución.';
 
 /**
  * Abre "Ver adjuntos". El sitio usa siempre el nombre de ventana 'MercadoPublico': si una ventana
@@ -274,7 +276,8 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
   const s = getSettings();
   const maxPorKeyword = Math.max(1, Number(s.maxPorKeyword) || 20);
   const reprocesar = s.reprocesar === 'true';
-  const resumen = { encontradas: 0, nuevas: 0, procesadas: 0, documentos: 0, errores: 0 };
+  // procesadas = fichas leídas y adjuntos descargados; pendientes = ficha leída pero adjuntos bloqueados
+  const resumen = { encontradas: 0, nuevas: 0, fichas: 0, procesadas: 0, pendientes: 0, documentos: 0, conPresupuesto: 0, errores: 0 };
 
   const browser = await chromium.launch(launchOptions());
   try {
@@ -331,11 +334,13 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
         ficha = await abrirFicha(context, frame, lic.url_ficha);
         const f = await leerFicha(ficha);
         updateFicha(lic.id, { ...f, fecha_cierre: toIso(f.cierre) });
+        resumen.fichas++;
         log(`   Responsable: ${f.responsable} · Cierre: ${f.cierre} · ${f.dias_cierre || ''}`);
 
         if (f.tieneAdjuntos && bloqueado) {
           log('   Adjuntos omitidos: las descargas siguen bloqueadas; quedan pendientes');
           setProceso(lic.id, 'pendiente', MSG_BLOQUEO);
+          resumen.pendientes++;
         } else {
           let docs = [];
           if (f.tieneAdjuntos) docs = await descargarAdjuntos(context, ficha, lic, log);
@@ -351,8 +356,9 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
         if (e instanceof SitioBloqueado) {
           bloqueado = true;
           resumen.bloqueado = true;
-          log('   ✗ Mercado Público bloqueó temporalmente los adjuntos (403). Se siguen leyendo las fichas; los adjuntos quedan pendientes.');
+          log('   ✗ Mercado Público bloqueó los adjuntos (403, verificación anti-bots). Se siguen leyendo las fichas; los adjuntos quedan pendientes.');
           setProceso(lic.id, 'pendiente', MSG_BLOQUEO);
+          resumen.pendientes++;
         } else {
           resumen.errores++;
           log(`   ✗ Error: ${e.message.split('\n')[0]}`);
@@ -361,7 +367,7 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
       } finally {
         await ficha?.close().catch(() => {});
       }
-      await presupuesto(lic.id, log);
+      if (await presupuesto(lic.id, log)) resumen.conPresupuesto++;
       procesadasAhora.add(lic.id);
       await sleep(2500);
     }

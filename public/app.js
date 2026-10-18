@@ -618,7 +618,7 @@ function renderLicitaciones() {
   document.querySelectorAll('#lista-head [data-orden]').forEach(b => {
     const activo = b.dataset.orden === orden;
     b.classList.toggle('activo', activo);
-    b.classList.toggle('inv', activo && ordenInverso);
+    b.classList.toggle('asc', activo && (b.dataset.orden === 'cierre') !== ordenInverso);   // ▲ ascendente, ▼ descendente
     const [normal, inverso] = SENTIDO_ORDEN[b.dataset.orden];
     b.title = activo ? `Ordenado: ${ordenInverso ? inverso : normal}. Clic para invertir` : `Ordenar por ${b.textContent.trim().toLowerCase()}`;
   });

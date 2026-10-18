@@ -177,7 +177,7 @@
         <span class="hint">Turnstile es el verificador anti-bots gratuito de Cloudflare; evita registros automáticos.</span>
         <div class="actions">
           <button class="accion solido" style="--c:var(--primary)" id="btn-save-correo" type="button"><span>Guardar</span></button>
-          <button class="accion" style="--c:#0b8f88" id="btn-correo-prueba" type="button"><span>Enviar correo de prueba</span></button>
+          <button class="accion" style="--c:var(--accion)" id="btn-correo-prueba" type="button"><span>Enviar correo de prueba</span></button>
         </div>
         <details class="howto correo-ult"><summary>Últimos correos</summary><div class="table-wrap"><table class="table" id="tabla-correos">
           <thead><tr><th>Fecha</th><th>Para</th><th>Asunto</th><th>Estado</th></tr></thead><tbody></tbody></table></div></details>
@@ -303,7 +303,7 @@
         <div class="pap-barra">
           <span class="hint" id="pap-seleccion"></span>
           <div class="actions tight pap-masivas">
-            <button class="accion" style="--c:#0b8f88" id="btn-pap-restaurar" type="button" disabled><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 0 1.8-4.3M4 3.5v3.2h3.2"/></svg><span>Restaurar</span><em>0</em></button>
+            <button class="accion" style="--c:var(--accion)" id="btn-pap-restaurar" type="button" disabled><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 0 1.8-4.3M4 3.5v3.2h3.2"/></svg><span>Restaurar</span><em>0</em></button>
             <button class="accion" style="--c:#d64035" id="btn-pap-eliminar" type="button" disabled><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12"/></svg><span>Eliminar definitivamente</span><em>0</em></button>
             <button class="accion solido" style="--c:#d64035" id="btn-pap-vaciar" type="button"><span>Vaciar papelera</span><em>0</em></button>
           </div>
@@ -362,7 +362,7 @@
             <div class="chips-input" id="kw-box">
               <div id="kw-chips" class="chips"></div>
               <input id="kw-input" placeholder="Escribe una palabra y presiona Enter" autocomplete="off">
-              <button class="accion" style="--c:#0b8f88" id="kw-add" type="button" title="Agregar palabra"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg><span>Agregar</span></button>
+              <button class="accion" style="--c:var(--accion)" id="kw-add" type="button" title="Agregar palabra"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg><span>Agregar</span></button>
             </div>
           </div>
 
@@ -419,7 +419,7 @@
             <span class="rp-txt" id="rp-txt"></span>
           </div>
           <div class="run-acciones">
-            <button class="accion grande solido" style="--c:#00a39b" id="btn-run" type="button"><svg viewBox="0 0 20 20" aria-hidden="true" class="ico-linea"><path d="M6.5 4.5v11l9-5.5z" fill="currentColor"/></svg><span>Ejecutar bot ahora</span></button>
+            <button class="accion grande solido" style="--c:var(--accion-fuerte)" id="btn-run" type="button"><svg viewBox="0 0 20 20" aria-hidden="true" class="ico-linea"><path d="M6.5 4.5v11l9-5.5z" fill="currentColor"/></svg><span>Ejecutar bot ahora</span></button>
             <button class="accion grande solido" style="--c:#d64035" id="btn-stop" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true" class="ico-linea"><rect x="5" y="5" width="10" height="10" rx="1.5" fill="currentColor"/></svg><span>Detener</span></button>
           </div>
           <div class="ia-cuota" id="ia-cuota" hidden></div>
@@ -465,7 +465,7 @@
       </div>
       <div class="dlg-acciones">
         <button class="accion grande" style="--c:#64748b" type="button" id="u-cancelar"><span>Cancelar</span></button>
-        <button class="accion grande solido" style="--c:#0b8f88" type="submit" id="u-guardar"><span>Crear usuario</span></button>
+        <button class="accion grande solido" style="--c:var(--accion)" type="submit" id="u-guardar"><span>Crear usuario</span></button>
       </div>
     </form>
   </dialog>
@@ -493,7 +493,7 @@
       </div>
       <div class="dlg-acciones">
         <button class="accion grande" style="--c:#64748b" type="button" id="e-cancelar"><span>Cancelar</span></button>
-        <button class="accion grande solido" style="--c:#0b8f88" type="submit" id="e-guardar"><span>Crear empresa</span></button>
+        <button class="accion grande solido" style="--c:var(--accion)" type="submit" id="e-guardar"><span>Crear empresa</span></button>
       </div>
     </form>
   </dialog>
@@ -504,9 +504,9 @@
       <div class="dlg-ico ok" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
       <h3 id="t-titulo">Contraseña temporal</h3>
       <p class="dlg-msg" id="t-msg"></p>
-      <div class="clave-temporal"><code id="t-clave"></code><button type="button" class="accion" style="--c:#0b8f88" id="t-copiar"><span>Copiar</span></button></div>
+      <div class="clave-temporal"><code id="t-clave"></code><button type="button" class="accion" style="--c:var(--accion)" id="t-copiar"><span>Copiar</span></button></div>
       <p class="hint">Compártela de forma segura. Solo se muestra esta vez; al ingresar se le pedirá cambiarla.</p>
-      <div class="dlg-acciones"><button class="accion grande solido" style="--c:#0b8f88" value="ok"><span>Listo</span></button></div>
+      <div class="dlg-acciones"><button class="accion grande solido" style="--c:var(--accion)" value="ok"><span>Listo</span></button></div>
     </form>
   </dialog>
 
@@ -524,7 +524,7 @@
       </div>
       <div class="dlg-acciones">
         <button class="accion grande" style="--c:#64748b" type="button" id="c-cancelar"><span>Cancelar</span></button>
-        <button class="accion grande solido" style="--c:#0b8f88" type="submit"><span>Guardar</span></button>
+        <button class="accion grande solido" style="--c:var(--accion)" type="submit"><span>Guardar</span></button>
       </div>
     </form>
   </dialog>

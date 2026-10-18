@@ -131,12 +131,12 @@ function pptoDetalle(l) {
       ${cands.map((c, i) => `<div class="cand">
         <div><b>${esc(fmtMonto(c.valor, c.moneda))}</b> <span class="hint">puntaje ${c.puntaje} · ${c.menciones} mención(es) · ${esc(c.documento)}</span>
         <div class="hint">«${esc(c.cita)}»</div></div>
-        <button class="accion" style="--c:#0b8f88" data-act="ppto-usar" data-i="${(l.presupuesto_candidatos || []).indexOf(c)}">Usar este</button>
+        <button class="accion" style="--c:var(--accion)" data-act="ppto-usar" data-i="${(l.presupuesto_candidatos || []).indexOf(c)}">Usar este</button>
       </div>`).join('')}</details>` : ''}
     <div class="ppto-edit">
       <input class="ppto-input" inputmode="decimal" placeholder="Corregir monto, ej. 45.000.000">
       <select class="ppto-moneda"><option>CLP</option><option>UF</option><option>UTM</option><option>USD</option></select>
-      <button class="accion" style="--c:#0b8f88" data-act="ppto-guardar"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></svg><span>Guardar</span></button>
+      <button class="accion" style="--c:var(--accion)" data-act="ppto-guardar"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></svg><span>Guardar</span></button>
       ${l.presupuesto_fuente === 'manual' ? '<button class="accion" style="--c:#64748b" data-act="ppto-auto"><span>Volver a automático</span></button>' : ''}
     </div>
   </div></div></div>`;
@@ -511,7 +511,7 @@ function detalleHtml(l) {
         ? `<tr class="es-fuente" data-fuente><td>${esc(k)} <span class="fuente-tag">$ Origen</span></td><td>${esc(v)}</td></tr>`
         : `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></div>` : ''}
       <div class="det-links">
-        ${fichaUrl ? `<a class="accion" style="--c:#0b8f88" href="${esc(fichaUrl)}" target="_blank" rel="noopener">${ICO_EXTERNO}<span>Ver en Mercado Público</span></a>` : ''}
+        ${fichaUrl ? `<a class="accion" style="--c:var(--accion)" href="${esc(fichaUrl)}" target="_blank" rel="noopener">${ICO_EXTERNO}<span>Ver en Mercado Público</span></a>` : ''}
         ${l.drive_folder_url ? `<a class="accion" style="--c:#2b6cd4" href="${esc(l.drive_folder_url)}" target="_blank" rel="noopener" title="Abrir la carpeta en Google Drive (navegador)">${ICO_CARPETA}<span>Carpeta en Drive</span></a>` : ''}
       </div>
     </div>
@@ -830,6 +830,8 @@ function renderRunStats(s) {
 
 $('#btn-run').addEventListener('click', async () => {
   try {
+    // Lo que se editó en la búsqueda y no se guardó (p. ej. una palabra recién agregada) vale para esta ejecución
+    if (busquedaSinGuardar || $('#kw-input').value.trim()) { await guardarBusqueda(); loadConfig(); }
     await api('/api/run', { method: 'POST' });
     corriendo = true;
     clearTimeout(pollRun.t);
@@ -840,6 +842,7 @@ $('#btn-stop').addEventListener('click', () => api('/api/run/stop', { method: 'P
 
 /* ---------- Configuración ---------- */
 let keywords = [];
+let busquedaSinGuardar = false;   // cambios en palabras clave o alcance aún no guardados
 
 // Aviso breve: en la zona de mensajes de la vista o, si la vista no tiene, como aviso flotante
 function flash(msg, err = false) {
@@ -858,7 +861,7 @@ function renderKeywords() {
 }
 function agregarKeyword() {
   const v = $('#kw-input').value.trim();
-  if (v && !keywords.includes(v)) keywords.push(v);
+  if (v && !keywords.includes(v)) { keywords.push(v); busquedaSinGuardar = true; }
   $('#kw-input').value = '';
   renderKeywords();
   $('#kw-input').focus();
@@ -866,8 +869,10 @@ function agregarKeyword() {
 $('#kw-add').addEventListener('click', agregarKeyword);
 $('#kw-chips').addEventListener('click', e => {
   const b = e.target.closest('button[data-i]');
-  if (b) { keywords.splice(Number(b.dataset.i), 1); renderKeywords(); }
+  if (b) { keywords.splice(Number(b.dataset.i), 1); busquedaSinGuardar = true; renderKeywords(); }
 });
+for (const id of ['#c-max', '#c-intervalo', '#c-reprocesar', '#c-sigiloso', '#c-espera-min', '#c-espera-max'])
+  $(id).addEventListener('change', () => { busquedaSinGuardar = true; });
 $('#kw-input').addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ',') return;
   e.preventDefault();
@@ -877,6 +882,7 @@ $('#kw-input').addEventListener('keydown', e => {
 async function loadConfig() {
   const c = await api('/api/config');
   keywords = c.keywords;
+  busquedaSinGuardar = false;
   renderKeywords();
   $('#c-max').value = c.maxPorKeyword;
   $('#c-intervalo').value = c.intervaloHoras;
@@ -936,7 +942,7 @@ async function loadConfig() {
   if (params.toString()) history.replaceState(null, '', '#config');
 }
 
-$('#btn-save-bot').addEventListener('click', async () => {
+async function guardarBusqueda() {
   const pendiente = $('#kw-input').value.trim();
   if (pendiente && !keywords.includes(pendiente)) { keywords.push(pendiente); $('#kw-input').value = ''; renderKeywords(); }
   await api('/api/config', {
@@ -944,6 +950,10 @@ $('#btn-save-bot').addEventListener('click', async () => {
     body: { keywords, maxPorKeyword: $('#c-max').value, intervaloHoras: $('#c-intervalo').value, reprocesar: $('#c-reprocesar').checked, sigiloso: $('#c-sigiloso').checked,
       esperaMin: $('#c-espera-min').value, esperaMax: $('#c-espera-max').value },
   });
+  busquedaSinGuardar = false;
+}
+$('#btn-save-bot').addEventListener('click', async () => {
+  await guardarBusqueda();
   flash('Configuración de búsqueda guardada.');
   loadConfig();
 });
@@ -1058,7 +1068,7 @@ async function loadPapelera() {
     <td>${l.documentos}</td>
     <td>${esc(fmtFecha(l.papelera_desde?.replace(' ', 'T')))}</td>
     <td class="pap-acc">
-      <button type="button" class="accion" style="--c:#0b8f88" data-pap="restaurar" title="Restaurar al listado">${ICO_RESTAURAR}<span>Restaurar</span></button>
+      <button type="button" class="accion" style="--c:var(--accion)" data-pap="restaurar" title="Restaurar al listado">${ICO_RESTAURAR}<span>Restaurar</span></button>
       <button type="button" class="accion" style="--c:#d64035" data-pap="eliminar" title="Eliminar definitivamente">${ICO_BORRAR}<span>Eliminar</span></button>
     </td>
   </tr>`;
@@ -1420,7 +1430,7 @@ async function loadUsuarios() {
     <td>${u.ultimo_acceso ? esc(fmtFecha(u.ultimo_acceso.replace(' ', 'T'))) : '<span class="muted">Nunca</span>'}</td>
     <td class="pap-acc">
       <button type="button" class="accion" style="--c:#2563eb" data-usr="editar" title="Editar">${ICO_EDITAR}<span>Editar</span></button>
-      ${correoActivo && u.email && !u.ultimo_acceso && u.id !== yo ? `<button type="button" class="accion" style="--c:#0b8f88" data-usr="invitar" title="Reenviar invitación a ${esc(u.email)}">${ICO_CORREO}<span>Reenviar</span></button>` : ''}
+      ${correoActivo && u.email && !u.ultimo_acceso && u.id !== yo ? `<button type="button" class="accion" style="--c:var(--accion)" data-usr="invitar" title="Reenviar invitación a ${esc(u.email)}">${ICO_CORREO}<span>Reenviar</span></button>` : ''}
       <button type="button" class="accion" style="--c:#7c3aed" data-usr="clave" title="Restablecer contraseña">${ICO_LLAVE}<span>Clave</span></button>
       ${u.id === yo ? '' : `<button type="button" class="accion" style="--c:${u.activo ? '#d97706' : '#0b8f88'}" data-usr="activo"><span>${u.activo ? 'Desactivar' : 'Activar'}</span></button>
       <button type="button" class="accion" style="--c:#d64035" data-usr="eliminar" title="Eliminar">${ICO_BORRAR}</button>`}
@@ -1616,7 +1626,7 @@ async function loadEmpresas() {
     <td class="pap-acc">
       <button type="button" class="accion" style="--c:#2563eb" data-emp="editar">${ICO_EDITAR}<span>Editar</span></button>
       ${e.id === miOrg ? '' : e.plan_estado === 'suspendida'
-        ? '<button type="button" class="accion" style="--c:#0b8f88" data-emp="reactivar"><span>Reactivar</span></button>'
+        ? '<button type="button" class="accion" style="--c:var(--accion)" data-emp="reactivar"><span>Reactivar</span></button>'
         : '<button type="button" class="accion" style="--c:#d97706" data-emp="suspender"><span>Suspender</span></button>'}
     </td></tr>`).join('');
 }

@@ -16,6 +16,8 @@
   --accent-soft: #e2f5f3;
   --primary: #0b2e54;          /* botón principal: azul marino */
   --primary-text: #ffffff;
+  --accion: #0b8f88;            /* botones de acción de la marca (Agregar, Guardar, Restaurar…) */
+  --accion-fuerte: #00a39b;     /* botón Ejecutar bot ahora */
   --danger: #c0352b;
   --danger-soft: #fdeceb;
   --warn: #9a5b00;

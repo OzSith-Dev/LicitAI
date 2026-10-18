@@ -16,12 +16,43 @@ import {
   hayUsuarios, crearUsuario, iniciarSesion, cambiarClave, usuarioDeSesion, ponerCookie, cerrarSesion, exigirSesion, soloAdmin,
   listUsuarios, actualizarUsuario, restablecerClave, eliminarUsuario, claveTemporal, contarUsuariosActivos, ROLES,
   soloPropietario, crearEmpresa, resumenEmpresas, actualizarEmpresa,
+  registrarEmpresa, crearTokenCorreo, verificarCorreo, usuarioSinVerificar, usuarioParaRecuperar, restablecerConToken, DIAS_PRUEBA,
+  tipoDeToken, datosBienvenida, rutValido, formatearRut,
 } from './auth.js';
+import {
+  configCorreo, enviarCorreo, ultimosCorreos, correoVerificacion, correoRecuperacion, correoPrueba, correoInvitacion, correoBienvenida,
+} from './correo.js';
+import { revisarPruebas } from './suscripcion.js';
 import { PLANES, ESTADOS_PLAN, getPlan, setPlan, verificarLimite, usoPlan } from './planes.js';
 import { runState, startRun, stopRun, scheduleRuns } from './runner.js';
 
 function wrapAuth(fn) {
-  return (req, res) => { try { fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); } };
+  return (req, res) => { try { fn(req, res); } catch (e) { res.status(400).json({ error: e.message, codigo: e.codigo }); } };
+}
+function wrapAsync(fn) {
+  return (req, res) => Promise.resolve().then(() => fn(req, res)).catch(e => res.status(400).json({ error: e.message, codigo: e.codigo }));
+}
+
+// Límite simple por IP para las acciones públicas (registro, reenvíos, recuperación)
+const intentos = new Map();
+function limitarIp(req, accion, max, minutos) {
+  const clave = `${accion}:${req.ip}`;
+  const ahora = Date.now();
+  const lista = (intentos.get(clave) || []).filter(t => t > ahora - minutos * 60_000);
+  if (lista.length >= max) throw new Error('Demasiados intentos. Espera unos minutos e inténtalo de nuevo.');
+  lista.push(ahora);
+  intentos.set(clave, lista);
+}
+
+// Turnstile (anti-bots de Cloudflare) en el registro público, si está configurado
+async function validarTurnstile(token, ip) {
+  const { turnstileSecret } = getSettings();
+  if (!turnstileSecret) return;
+  const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret: turnstileSecret, response: token || '', remoteip: ip }),
+  }).then(x => x.json()).catch(() => ({ success: false }));
+  if (!r.success) throw new Error('No pudimos verificar que eres una persona. Recarga la página e inténtalo de nuevo.');
 }
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -39,7 +70,66 @@ app.post('/api/auth/registro', wrapAuth((req, res) => {
   res.json({ ok: true });
 }));
 app.post('/api/auth/login', wrapAuth((req, res) => {
+  limitarIp(req, 'login', 20, 10);
   ponerCookie(res, iniciarSesion(req.body?.usuario, req.body?.clave, Boolean(req.body?.recordar)));
+  res.json({ ok: true });
+}));
+
+// --- Registro público de empresas, verificación de correo y recuperación de contraseña ---
+app.get('/api/auth/publico', (req, res) => {
+  const s = getSettings();
+  res.json({ registroAbierto: s.registroAbierto === 'true', turnstileSiteKey: s.turnstileSiteKey || null, diasPrueba: DIAS_PRUEBA });
+});
+app.post('/api/auth/registro-empresa', wrapAsync(async (req, res) => {
+  if (getSettings().registroAbierto !== 'true') throw new Error('El registro de nuevas empresas no está disponible por ahora.');
+  limitarIp(req, 'registro', 5, 60);
+  const b = req.body || {};
+  await validarTurnstile(b.turnstile, req.ip);
+  const r = registrarEmpresa(b);
+  const enlace = `${configCorreo().appUrl}/api/auth/verificar?token=${crearTokenCorreo(r.usuarioId, 'verificar', 48)}`;
+  let correoEnviado = true;
+  try { await enviarCorreo({ para: r.email, ...correoVerificacion({ nombre: r.nombre, empresa: r.empresa, enlace }) }); }
+  catch (e) { correoEnviado = false; console.error('[registro] correo de verificación:', e.message); }
+  res.json({ ok: true, email: r.email, correoEnviado });
+}));
+app.get('/api/auth/verificar', (req, res) => {
+  try {
+    const id = verificarCorreo(req.query.token);
+    res.redirect('/login?verificado=1');
+    const d = datosBienvenida(id);   // la bienvenida sale después de responder: no demora la redirección
+    if (d?.email) {
+      const vence = d.plan_vence ? new Date(`${d.plan_vence.slice(0, 10)}T00:00:00`).toLocaleDateString('es-CL', { day: 'numeric', month: 'long' }) : null;
+      enviarCorreo({ para: d.email, ...correoBienvenida({ nombre: d.nombre, empresa: d.empresa, vence, enlace: configCorreo().appUrl }) })
+        .catch(e => console.error('[bienvenida]', e.message));
+    }
+  } catch (e) {
+    res.redirect('/login?verificado=0&motivo=' + encodeURIComponent(e.message));
+  }
+});
+app.post('/api/auth/reenviar', wrapAsync(async (req, res) => {
+  limitarIp(req, 'reenviar', 5, 30);
+  const u = usuarioSinVerificar(req.body?.email);
+  if (u) {
+    const org = listOrganizaciones().find(o => o.id === u.org_id);
+    const enlace = `${configCorreo().appUrl}/api/auth/verificar?token=${crearTokenCorreo(u.id, 'verificar', 48)}`;
+    await enviarCorreo({ para: String(req.body.email).trim(), ...correoVerificacion({ nombre: u.nombre, empresa: org?.nombre || '', enlace }) }).catch(e => console.error(e.message));
+  }
+  res.json({ ok: true });   // misma respuesta exista o no la cuenta
+}));
+app.post('/api/auth/olvide', wrapAsync(async (req, res) => {
+  limitarIp(req, 'olvide', 5, 30);
+  const u = usuarioParaRecuperar(req.body?.usuario);
+  if (u) {
+    const enlace = `${configCorreo().appUrl}/login?restablecer=${crearTokenCorreo(u.id, 'recuperar', 1)}`;
+    await enviarCorreo({ para: u.email, ...correoRecuperacion({ nombre: u.nombre, enlace }) }).catch(e => console.error(e.message));
+  }
+  res.json({ ok: true });   // misma respuesta exista o no la cuenta
+}));
+// Tipo de enlace (recuperar contraseña o aceptar invitación), para el título de la pantalla de nueva contraseña
+app.get('/api/auth/enlace', (req, res) => res.json({ tipo: tipoDeToken(req.query.token) }));
+app.post('/api/auth/restablecer', wrapAuth((req, res) => {
+  limitarIp(req, 'restablecer', 10, 30);
+  restablecerConToken(req.body?.token, req.body?.clave);
   res.json({ ok: true });
 }));
 app.use(exigirSesion);
@@ -52,13 +142,30 @@ app.post('/api/auth/clave', wrapAuth((req, res) => {
 }));
 
 // --- Administración de usuarios (solo administradores) ---
-app.get('/api/usuarios', soloAdmin, (req, res) => res.json({ usuarios: listUsuarios(), roles: ROLES, yo: req.usuario.id }));
-app.post('/api/usuarios', soloAdmin, wrapAuth((req, res) => {
+const correoActivo = () => configCorreo().proveedor !== 'registro';
+app.get('/api/usuarios', soloAdmin, (req, res) => res.json({ usuarios: listUsuarios(), roles: ROLES, yo: req.usuario.id, correoActivo: correoActivo() }));
+
+/** Envía a un usuario de la empresa el enlace para crear su contraseña (invitación, 72 h). */
+async function invitarUsuario(id, actor) {
+  const u = listUsuarios().find(x => x.id === id);
+  const org = listOrganizaciones().find(o => o.id === orgId());
+  const enlace = `${configCorreo().appUrl}/login?restablecer=${crearTokenCorreo(id, 'invitar', 72)}`;
+  await enviarCorreo({ para: u.email, ...correoInvitacion({ nombre: u.nombre, empresa: org?.nombre || '', invita: actor.nombre, usuario: u.usuario, enlace }) });
+}
+app.post('/api/usuarios', soloAdmin, wrapAsync(async (req, res) => {
   verificarLimite('usuarios', contarUsuariosActivos() + 1);
   const b = req.body || {};
-  // Sin contraseña indicada se genera una temporal, que el usuario debe cambiar al ingresar
-  const clave = b.clave || claveTemporal();
-  const id = crearUsuario({ usuario: b.usuario, nombre: b.nombre, email: b.email, rol: b.rol, clave, debeCambiar: true });
+  // Con correo y envío configurado: se invita por correo y el usuario crea su propia contraseña.
+  // Si no, se genera una contraseña temporal que el usuario debe cambiar al ingresar.
+  const invitar = Boolean(b.email) && correoActivo() && b.invitar !== false;
+  const clave = invitar ? claveTemporal() + claveTemporal() : (b.clave || claveTemporal());
+  const id = Number(crearUsuario({ usuario: b.usuario, nombre: b.nombre, email: b.email, rol: b.rol, clave, debeCambiar: !invitar }));
+  if (invitar) {
+    try { await invitarUsuario(id, req.usuario); return res.json({ id, invitado: b.email }); }
+    catch (e) { console.error('[invitación]', e.message); }
+    // No salió el correo: queda con contraseña temporal para entregarla a mano
+    return res.json({ id, claveTemporal: restablecerClave(id), avisoCorreo: 'No se pudo enviar la invitación por correo.' });
+  }
   res.json({ id, claveTemporal: clave });
 }));
 app.patch('/api/usuarios/:id', soloAdmin, wrapAuth((req, res) => {
@@ -70,8 +177,42 @@ app.patch('/api/usuarios/:id', soloAdmin, wrapAuth((req, res) => {
   actualizarUsuario(id, req.body || {}, req.usuario);
   res.json({ ok: true });
 }));
-app.post('/api/usuarios/:id/restablecer', soloAdmin, wrapAuth((req, res) => res.json({ claveTemporal: restablecerClave(Number(req.params.id)) })));
+app.post('/api/usuarios/:id/restablecer', soloAdmin, wrapAsync(async (req, res) => {
+  const id = Number(req.params.id);
+  const u = listUsuarios().find(x => x.id === id);
+  if (!u) throw new Error('Usuario no encontrado.');
+  // Por correo: se le envía un enlace para crear una nueva (la actual sigue sirviendo hasta que la cambie)
+  if (req.body?.porCorreo && u.email && correoActivo()) {
+    const enlace = `${configCorreo().appUrl}/login?restablecer=${crearTokenCorreo(id, 'recuperar', 24)}`;
+    await enviarCorreo({ para: u.email, ...correoRecuperacion({ nombre: u.nombre, enlace }) });
+    return res.json({ enviado: u.email });
+  }
+  res.json({ claveTemporal: restablecerClave(id) });
+}));
+app.post('/api/usuarios/:id/invitar', soloAdmin, wrapAsync(async (req, res) => {
+  const id = Number(req.params.id);
+  const u = listUsuarios().find(x => x.id === id);
+  if (!u?.email) throw new Error('El usuario no tiene correo.');
+  if (!correoActivo()) throw new Error('El envío de correos no está configurado.');
+  await invitarUsuario(id, req.usuario);
+  res.json({ enviado: u.email });
+}));
 app.delete('/api/usuarios/:id', soloAdmin, wrapAuth((req, res) => { eliminarUsuario(Number(req.params.id), req.usuario); res.json({ ok: true }); }));
+
+// --- Datos de la propia empresa (los usa la facturación) ---
+app.get('/api/empresa', (req, res) => {
+  const o = listOrganizaciones().find(x => x.id === orgId());
+  res.json({ id: o.id, nombre: o.nombre, rut: o.rut, email: o.email });
+});
+app.patch('/api/empresa', soloAdmin, wrapAuth((req, res) => {
+  const b = req.body || {};
+  if (b.nombre !== undefined && String(b.nombre).trim().length < 2) throw new Error('Indica el nombre de la empresa.');
+  if (b.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(b.email).trim())) throw new Error('El correo no es válido.');
+  if (b.rut && !rutValido(b.rut)) throw new Error('El RUT no es válido (revisa el dígito verificador).');
+  actualizarEmpresa(orgId(), { nombre: b.nombre, rut: b.rut ? formatearRut(b.rut) : (b.rut === undefined ? undefined : null),
+    email: b.email === undefined ? undefined : (String(b.email).trim().toLowerCase() || null) });
+  res.json({ ok: true });
+}));
 
 // --- Plan / suscripción de la empresa ---
 app.get('/api/plan', (req, res) => res.json({ plan: getPlan(), planes: PLANES, estados: ESTADOS_PLAN, uso: usoPlan(contarUsuariosActivos()) }));
@@ -102,7 +243,8 @@ app.get('/adjuntos/*ruta', (req, res) => {
   res.sendFile(ruta);
 });
 
-const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => res.status(400).json({ error: e.message }));
+// Errores síncronos y asíncronos de las rutas llegan al usuario como JSON { error }
+const wrap = fn => (req, res) => Promise.resolve().then(() => fn(req, res)).catch(e => res.status(400).json({ error: e.message }));
 
 // --- Licitaciones ---
 app.get('/api/licitaciones', (req, res) => {
@@ -202,6 +344,15 @@ app.post('/api/presupuestos', wrap(async (req, res) => {
 
 app.get('/api/ia/cuota', (req, res) => res.json(cuotaIA()));
 
+// Correo del servicio: prueba de envío y últimos correos (propietario)
+app.post('/api/correo/prueba', soloPropietario, wrap(async (req, res) => {
+  const para = String(req.body?.para || req.usuario.email || '').trim();
+  if (!para) throw new Error('Indica a qué correo enviar la prueba.');
+  const r = await enviarCorreo({ para, ...correoPrueba() });
+  res.json({ ok: true, proveedor: r.proveedor, para });
+}));
+app.get('/api/correo/ultimos', soloPropietario, (req, res) => res.json(ultimosCorreos()));
+
 app.post('/api/ia/probar', soloPropietario, wrap(async (req, res) => {
   const ia = configIA();
   if (!ia) throw new Error('No hay API key configurada para el proveedor elegido.');
@@ -237,6 +388,11 @@ app.get('/api/config', (req, res) => {
     iaActiva: configIA()?.nombre || null,
     claude: { configurada: Boolean(s.anthropicApiKey || process.env.ANTHROPIC_API_KEY), desdeEntorno: !s.anthropicApiKey && Boolean(process.env.ANTHROPIC_API_KEY), modelo: s.iaModelo },
     gemini: { configurada: Boolean(s.geminiApiKey || process.env.GEMINI_API_KEY), desdeEntorno: !s.geminiApiKey && Boolean(process.env.GEMINI_API_KEY), modelo: s.geminiModelo },
+    ...(req.usuario.es_propietario ? {
+      correo: { proveedor: s.correoProveedor || 'registro', activo: configCorreo().proveedor, cfAccountId: s.cfAccountId || '', cfApiTokenSet: Boolean(s.cfApiToken),
+        remitente: s.correoRemitente || '', appUrl: s.appUrl || '' },
+      registro: { abierto: s.registroAbierto === 'true', turnstileSiteKey: s.turnstileSiteKey || '', turnstileSecretSet: Boolean(s.turnstileSecret) },
+    } : {}),
   });
 });
 
@@ -244,7 +400,8 @@ app.get('/api/config', (req, res) => {
 // El resto, como las búsquedas, lo puede cambiar cualquier usuario.
 const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloHoras'];
 const CONFIG_PROPIETARIO = ['driveClientId', 'driveClientSecret', 'iaProveedor', 'anthropicApiKey', 'borrarAnthropicApiKey', 'iaModelo',
-  'geminiApiKey', 'borrarGeminiApiKey', 'geminiModelo'];
+  'geminiApiKey', 'borrarGeminiApiKey', 'geminiModelo',
+  'correoProveedor', 'cfAccountId', 'cfApiToken', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto'];
 app.put('/api/config', wrap((req, res) => {
   const b = req.body;
   if (!req.usuario.es_propietario && CONFIG_PROPIETARIO.some(k => b[k] !== undefined)) {
@@ -281,6 +438,15 @@ app.put('/api/config', wrap((req, res) => {
   if (b.geminiApiKey) setSetting('geminiApiKey', String(b.geminiApiKey).trim());
   if (b.borrarGeminiApiKey) setSetting('geminiApiKey', '');
   if (b.geminiModelo) setSetting('geminiModelo', String(b.geminiModelo).trim());
+  // Correo y registro público (servicio)
+  if (b.correoProveedor === 'cloudflare' || b.correoProveedor === 'registro') setSetting('correoProveedor', b.correoProveedor);
+  if (b.cfAccountId != null) setSetting('cfAccountId', String(b.cfAccountId).trim());
+  if (b.cfApiToken) setSetting('cfApiToken', String(b.cfApiToken).trim());
+  if (b.correoRemitente != null) setSetting('correoRemitente', String(b.correoRemitente).trim());
+  if (b.appUrl != null) setSetting('appUrl', String(b.appUrl).trim().replace(/\/+$/, ''));
+  if (b.turnstileSiteKey != null) setSetting('turnstileSiteKey', String(b.turnstileSiteKey).trim());
+  if (b.turnstileSecret) setSetting('turnstileSecret', String(b.turnstileSecret).trim());
+  if (b.registroAbierto != null) setSetting('registroAbierto', Boolean(b.registroAbierto));
   res.json({ ok: true });
 }));
 
@@ -358,6 +524,10 @@ scheduleRuns();
 const vencidasTodas = () => { for (const o of listOrganizaciones()) conOrg(o.id, () => gestionarVencidas()); };
 vencidasTodas();
 setInterval(vencidasTodas, 60 * 60 * 1000);
+// Pruebas gratis: aviso 3 días antes y paso a "vencida" al terminar (cada hora)
+const pruebas = () => revisarPruebas().catch(e => console.error('[pruebas]', e.message));
+pruebas();
+setInterval(pruebas, 60 * 60 * 1000);
 
 app.listen(PORT, HOST, () => console.log(`Postulador Mercado Público en http://localhost:${PORT}`));
 if (process.env.WSL_DISTRO_NAME) precalentarExplorador();   // el primer clic en "carpeta" ya no espera a PowerShell

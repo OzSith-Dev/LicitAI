@@ -41,8 +41,64 @@
         <button type="button" class="ver-clave" aria-label="Mostrar contraseña" title="Mostrar contraseña"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/></svg></button></span>
       </label>
       <label class="check"><input type="checkbox" id="l-recordar" checked> Mantener la sesión iniciada (30 días)</label>
+      <p class="login-aviso" id="l-aviso" role="status" hidden></p>
       <p class="login-error" id="l-error" role="alert" hidden></p>
+      <button type="button" class="login-link" id="l-reenviar" hidden>Reenviar correo de confirmación</button>
       <button class="accion grande solido login-btn" type="submit"><span>Ingresar</span></button>
+      <div class="login-enlaces">
+        <a href="#olvide" class="login-link">¿Olvidaste tu contraseña?</a>
+        <span class="solo-registro" hidden>¿Nuevo en LicitAI? <a href="#crear" class="login-link fuerte">Crea una cuenta gratis</a></span>
+      </div>
+    </form>
+
+    <!-- Registro público de una empresa (prueba gratis) -->
+    <form id="f-crear" class="login-form" hidden>
+      <h2>Prueba LicitAI gratis</h2>
+      <p class="hint"><b id="c-dias">14</b> días con el plan Pro, sin tarjeta de crédito.</p>
+      <div class="grid2">
+        <label>Empresa<input id="c-empresa" autocomplete="organization" required placeholder="Nombre de tu empresa"></label>
+        <label>RUT (opcional)<input id="c-rut" placeholder="76.123.456-7"></label>
+      </div>
+      <label>Tu nombre<input id="c-nombre" autocomplete="name" required></label>
+      <label>Correo<input id="c-email" type="email" autocomplete="email" required placeholder="tu@empresa.cl"></label>
+      <div class="grid2">
+        <label>Contraseña<span class="clave"><input id="c-clave" type="password" autocomplete="new-password" required minlength="8" placeholder="Mínimo 8"><button type="button" class="ver-clave" aria-label="Mostrar contraseña" title="Mostrar contraseña"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/></svg></button></span></label>
+        <label>Repetir<input id="c-clave2" type="password" autocomplete="new-password" required minlength="8"></label>
+      </div>
+      <div id="c-turnstile" class="turnstile"></div>
+      <p class="login-error" id="c-error" role="alert" hidden></p>
+      <button class="accion grande solido login-btn" type="submit"><span>Crear cuenta y empezar</span></button>
+      <div class="login-enlaces"><span>¿Ya tienes cuenta? <a href="#login" class="login-link fuerte">Inicia sesión</a></span></div>
+    </form>
+
+    <!-- Revisa tu correo (tras registrarse) -->
+    <div id="v-revisa" class="login-form login-mensaje" hidden>
+      <div class="lm-ico">✉</div>
+      <h2>Revisa tu correo</h2>
+      <p>Enviamos un enlace de confirmación a <b id="v-email"></b>. Ábrelo para activar tu cuenta.</p>
+      <p class="hint">¿No llegó? Revisa la carpeta de spam o <button type="button" class="login-link" id="v-reenviar">reenvíalo</button>.</p>
+      <p class="login-aviso" id="v-aviso" hidden></p>
+      <a href="#login" class="accion grande login-btn" style="--c:var(--primary)"><span>Volver a iniciar sesión</span></a>
+    </div>
+
+    <!-- Olvidé mi contraseña -->
+    <form id="f-olvide" class="login-form" hidden>
+      <h2>Recuperar contraseña</h2>
+      <p class="hint">Escribe tu usuario o correo y te enviaremos un enlace para crear una nueva contraseña.</p>
+      <label>Usuario o correo<input id="o-usuario" autocomplete="username" required></label>
+      <p class="login-aviso" id="o-aviso" hidden></p>
+      <button class="accion grande solido login-btn" type="submit"><span>Enviar enlace</span></button>
+      <div class="login-enlaces"><a href="#login" class="login-link">Volver a iniciar sesión</a></div>
+    </form>
+
+    <!-- Nueva contraseña (desde el enlace del correo) -->
+    <form id="f-restablecer" class="login-form" hidden>
+      <h2 id="n-titulo">Nueva contraseña</h2>
+      <p class="hint" id="n-hint">Elige una contraseña de al menos 8 caracteres.</p>
+      <label>Nueva contraseña<span class="clave"><input id="n-clave" type="password" autocomplete="new-password" required minlength="8"><button type="button" class="ver-clave" aria-label="Mostrar contraseña" title="Mostrar contraseña"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/></svg></button></span></label>
+      <label>Repetir<input id="n-clave2" type="password" autocomplete="new-password" required minlength="8"></label>
+      <p class="login-error" id="n-error" role="alert" hidden></p>
+      <button class="accion grande solido login-btn" type="submit"><span>Guardar e iniciar sesión</span></button>
     </form>
 
     <form id="f-registro" class="login-form" hidden>

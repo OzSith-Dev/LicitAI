@@ -147,4 +147,27 @@ Decisión del usuario: vender LicitAI como **servicio en la nube por suscripció
 - **Adjuntos**: empresa 1 en `data/adjuntos/<id>`; las demás en `data/adjuntos/org-<n>/<id>`. `/adjuntos/*` solo sirve archivos registrados en la empresa del usuario.
 - **Roles**: `es_propietario` (el primer usuario: panel Empresas, IA, diccionario, credenciales de Google), `admin` de empresa (usuarios, vencidas, Drive propio), `usuario`.
 - **Planes** (`src/planes.js`): límites de usuarios y palabras clave, y cupo de IA en 24 h por empresa (`ia_consultas.org_id`). Empresas `suspendida`/`cancelada` no pueden ingresar ni ejecutar el bot.
-- **Pendiente**: Fase 2 (registro público con prueba de 14 días, correo de verificación y recuperación), Fase 3 (Mercado Pago y Flow con webhooks que activan o suspenden el plan; boleta SII aparte), Fase 4 (contenedor + servidor en GCP Santiago, dominio, HTTPS, respaldos; probar temprano el bloqueo de Mercado Público desde IP de nube).
+- **Pendiente**: Fase 3 (Mercado Pago y Flow con webhooks que activan o suspenden el plan; boleta SII aparte), Fase 4 (contenedor + servidor en GCP Santiago, dominio, HTTPS, respaldos; probar temprano el bloqueo de Mercado Público desde IP de nube).
+
+## Multiempresa (SaaS) — Fase 2 (18-10-2026)
+
+- **Registro público** (`/login#crear`): crea la empresa en prueba (plan Pro, 14 días) y su administrador con el correo sin confirmar. Se abre o cierra con "Permitir que nuevas empresas se registren" (setting global `registroAbierto`, hoy **cerrado**). Turnstile opcional. Límite de intentos por IP en registro, ingreso y recuperación.
+- **Correos** (`src/correo.js`): proveedor `cloudflare` (Email Sending, API REST) o `registro` (no envía; queda en `correos_salientes`, visible en Configuración → Últimos correos). Plantillas: confirmación (48 h), bienvenida, recuperación (1 h), invitación (72 h), aviso de fin de prueba.
+- **Tokens** (`tokens_correo`): solo se guarda el hash; un solo uso; tipos `verificar`, `recuperar`, `invitar`.
+- **Usuarios**: con correo y envío activo, el administrador **invita** (el usuario crea su contraseña); sin correo, contraseña temporal. "Clave" ofrece enlace por correo o temporal. Botón "Reenviar" para invitados que aún no ingresan.
+- **Datos de la empresa** (Configuración, administrador): nombre, RUT (valida dígito verificador) y correo de facturación. Los usará la Fase 3.
+- **Ciclo de prueba** (`src/suscripcion.js`, cada hora): aviso 3 días antes, paso a `vencida` al terminar (bot pausado, aviso rojo), y borrado de registros que no confirmaron el correo en 7 días (sin datos).
+
+### Pendiente: habilitar el envío de correos
+
+Hasta hacerlo, los correos **no salen** (quedan en el registro interno) y el registro público debe seguir cerrado.
+
+1. Cloudflare → Email → **Email Sending**: habilitar el dominio del remitente (agrega registros DNS).
+2. Crear un **API token** con permiso **Email Sending: Edit** y copiar el **Account ID**.
+3. LicitAI → Configuración → **Correo y registro de empresas**: proveedor Cloudflare, Account ID, token, remitente (`LicitAI <no-responder@dominio>`) y dirección pública de la app.
+4. **Enviar correo de prueba** y revisar "Últimos correos".
+5. Opcional: widget **Turnstile** (site key y secret).
+6. Abrir el registro público **después de la Fase 4**: mientras la app corra en el equipo local, los enlaces de los correos apuntan a `localhost`.
+
+Falta definir el dominio del servicio.
+

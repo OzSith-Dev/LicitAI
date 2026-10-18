@@ -63,6 +63,7 @@
   <main>
     <!-- LICITACIONES -->
     <section id="view-licitaciones" class="view">
+      <div class="aviso-plan" id="aviso-plan" hidden></div>
       <div class="aviso-papelera" id="aviso-papelera" hidden>
         <span id="aviso-papelera-texto"></span>
         <a class="btn sm" href="#papelera">Revisar papelera</a>
@@ -126,6 +127,59 @@
             <tbody></tbody>
           </table>
         </div>
+      </div>
+
+      <!-- Datos de la empresa (administrador) -->
+      <div class="panel solo-admin" id="panel-empresa">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V6.5l6-2.5v13M9 17V8.5l8 2.5v6M2 17h16"/></svg></span>
+          <div><h2>Datos de la empresa</h2><p class="hint">Aparecen en las invitaciones y se usarán para la facturación de tu suscripción.</p></div>
+        </div>
+        <div class="grid2">
+          <label>Nombre de la empresa<input id="emp-nombre" autocomplete="organization"></label>
+          <label>RUT<input id="emp-rut" placeholder="76.123.456-7"></label>
+        </div>
+        <label>Correo de facturación<input id="emp-email" type="email" placeholder="facturacion@tuempresa.cl">
+          <span class="hint">Recibe los avisos de la suscripción y los comprobantes de pago.</span></label>
+        <div class="actions"><button class="accion solido" style="--c:var(--primary)" id="btn-save-empresa" type="button"><span>Guardar</span></button></div>
+      </div>
+
+      <!-- Correo y registro público (propietario del servicio) -->
+      <div class="panel solo-propietario" id="panel-correo">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="m3 5.5 7 5.5 7-5.5"/></svg></span>
+          <div><h2>Correo y registro de empresas</h2><p class="hint">Correos de confirmación, recuperación de contraseña y avisos de la prueba gratis.</p></div>
+        </div>
+        <div id="correo-estado" class="drive-status"></div>
+        <div class="grid2">
+          <label>Proveedor
+            <select id="m-proveedor"><option value="cloudflare">Cloudflare Email Sending</option><option value="registro">Sin envío (solo registro interno)</option></select>
+          </label>
+          <label>Remitente
+            <input id="m-remitente" placeholder="LicitAI &lt;no-responder@tudominio.cl&gt;">
+            <span class="hint">El dominio debe estar habilitado en Email Sending de tu cuenta Cloudflare.</span>
+          </label>
+          <label>Account ID de Cloudflare<input id="m-account" autocomplete="off"></label>
+          <label>API token (permiso Email Sending: Edit)<input id="m-token" type="password" autocomplete="off"></label>
+        </div>
+        <label>Dirección pública de la app
+          <input id="m-appurl" placeholder="https://app.tudominio.cl">
+          <span class="hint">Se usa en los enlaces de los correos. Mientras pruebas en este equipo: http://localhost:3000</span>
+        </label>
+        <h3 class="sub-tit-panel">Registro público</h3>
+        <label class="switch"><input type="checkbox" id="m-registro"><span class="sw-track" aria-hidden="true"></span>
+          <span><b>Permitir que nuevas empresas se registren</b><small>Muestra "Crea una cuenta gratis" en la pantalla de acceso (prueba de 14 días, plan Pro)</small></span></label>
+        <div class="grid2">
+          <label>Turnstile · site key (opcional)<input id="m-ts-site" autocomplete="off"></label>
+          <label>Turnstile · secret key<input id="m-ts-secret" type="password" autocomplete="off"></label>
+        </div>
+        <span class="hint">Turnstile es el verificador anti-bots gratuito de Cloudflare; evita registros automáticos.</span>
+        <div class="actions">
+          <button class="accion solido" style="--c:var(--primary)" id="btn-save-correo" type="button"><span>Guardar</span></button>
+          <button class="accion" style="--c:#0b8f88" id="btn-correo-prueba" type="button"><span>Enviar correo de prueba</span></button>
+        </div>
+        <details class="howto correo-ult"><summary>Últimos correos</summary><div class="table-wrap"><table class="table" id="tabla-correos">
+          <thead><tr><th>Fecha</th><th>Para</th><th>Asunto</th><th>Estado</th></tr></thead><tbody></tbody></table></div></details>
       </div>
 
       <!-- Plan y suscripción -->
@@ -401,7 +455,7 @@
       <div class="dlg-campos">
         <label>Nombre<input id="u-nombre" autocomplete="off" required></label>
         <label>Usuario<input id="u-usuario" autocomplete="off" required placeholder="p. ej. jperez"></label>
-        <label>Correo (opcional)<input id="u-email" type="email" autocomplete="off"></label>
+        <label>Correo <span class="muted" id="u-email-opc">(opcional)</span><input id="u-email" type="email" autocomplete="off"></label>
         <label>Rol
           <select id="u-rol"><option value="usuario">Usuario · trabaja licitaciones y búsquedas</option><option value="admin">Administrador · además configura y gestiona usuarios</option></select>
         </label>
@@ -482,6 +536,7 @@
       <div class="dlg-msg" id="dlg-msg"></div>
       <div class="dlg-acciones">
         <button class="accion grande" style="--c:#64748b" value="no" type="submit"><span>Cancelar</span></button>
+        <button class="accion grande" style="--c:#7c3aed" value="alt" type="submit" id="dlg-alt" hidden><span></span></button>
         <button class="accion grande solido" style="--c:#d64035" value="si" type="submit" id="dlg-ok"><span>Eliminar</span></button>
       </div>
     </form>

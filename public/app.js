@@ -27,7 +27,7 @@ function showTab() {
   document.querySelectorAll('[data-tab]').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
   cerrarMenuUsuario();
   if (tab === 'config' || tab === 'buscador') loadConfig();
-  if (tab === 'config') { if (esPropietario()) loadDiccionario(); loadUsuarios(); loadPlan(); }
+  if (tab === 'config') { if (esPropietario()) { loadDiccionario(); loadCorreos(); } loadUsuarios(); loadPlan(); loadEmpresaPropia(); }
   if (tab === 'empresas') loadEmpresas();
   if (tab === 'buscador') loadEjecuciones();
   if (tab === 'papelera') loadPapelera(); else loadPapeleraResumen();
@@ -263,8 +263,11 @@ async function borrarBusqueda(kw) {
 }
 
 // Mensaje emergente de confirmación (reemplaza a confirm() del navegador)
-function confirmar({ titulo, html, aceptar = 'Aceptar', tipo = 'peligro' }) {
+// Devuelve true (aceptar), 'alt' (botón alternativo, si se indicó) o false (cancelar)
+function confirmar({ titulo, html, aceptar = 'Aceptar', tipo = 'peligro', alternativa = null }) {
   const dlg = $('#dlg-confirm');
+  $('#dlg-alt').hidden = !alternativa;
+  if (alternativa) $('#dlg-alt span').textContent = alternativa;
   dlg.dataset.tipo = tipo;
   $('#dlg-ok').style.setProperty('--c', tipo === 'aviso' ? '#d97706' : tipo === 'ok' ? '#0b8f88' : '#d64035');
   $('#dlg-titulo').textContent = titulo;
@@ -272,7 +275,7 @@ function confirmar({ titulo, html, aceptar = 'Aceptar', tipo = 'peligro' }) {
   $('#dlg-ok').querySelector('span').textContent = aceptar;
   dlg.returnValue = '';
   dlg.showModal();
-  return new Promise(ok => dlg.addEventListener('close', () => ok(dlg.returnValue === 'si'), { once: true }));
+  return new Promise(ok => dlg.addEventListener('close', () => ok(dlg.returnValue === 'si' || (dlg.returnValue === 'alt' && 'alt')), { once: true }));
 }
 $('#dlg-confirm').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close('no'); });
 
@@ -908,6 +911,22 @@ async function loadConfig() {
   $('#ia-status').textContent = c.iaActiva
     ? `${c.iaActiva} activo. Se usa solo cuando la ficha no trae el monto y los documentos no son concluyentes, o son escaneados.`
     : 'IA sin configurar. El presupuesto se obtiene igual desde la ficha y el texto de los documentos; la IA solo ayuda en los casos dudosos y en PDF escaneados.';
+  if (c.correo) {
+    $('#m-proveedor').value = c.correo.proveedor;
+    $('#m-remitente').value = c.correo.remitente;
+    $('#m-account').value = c.correo.cfAccountId;
+    $('#m-token').value = '';
+    $('#m-token').placeholder = c.correo.cfApiTokenSet ? '•••••••• (guardado)' : 'Pega aquí el token';
+    $('#m-appurl').value = c.correo.appUrl;
+    $('#m-registro').checked = c.registro.abierto;
+    $('#m-ts-site').value = c.registro.turnstileSiteKey;
+    $('#m-ts-secret').value = '';
+    $('#m-ts-secret').placeholder = c.registro.turnstileSecretSet ? '•••••••• (guardado)' : '';
+    $('#correo-estado').className = 'drive-status' + (c.correo.activo === 'cloudflare' ? ' ok' : '');
+    $('#correo-estado').textContent = c.correo.activo === 'cloudflare'
+      ? 'Cloudflare Email Sending activo: los correos se envían de verdad.'
+      : 'Sin proveedor activo: los correos no se envían, solo quedan en "Últimos correos" (útil para probar). Completa los datos de Cloudflare para activarlo.';
+  }
   const actual = c.iaProveedor === 'gemini' ? c.gemini : c.claude;
   $('#btn-ia-borrar').hidden = !actual.configurada || actual.desdeEntorno;
 
@@ -1380,12 +1399,13 @@ let usuariosData = { usuarios: [], roles: {}, yo: null };
 let usuarioEditando = null;
 const iniciales = t => String(t || '?').split(/\s+/).map(p => p[0]).join('').slice(0, 2).toUpperCase();
 const ICO_EDITAR = '<svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 13.5V16h2.5l8-8L12 5.5zM12 5.5l2.5 2.5"/></svg>';
+const ICO_CORREO = '<svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="m3 5.5 7 5.5 7-5.5"/></svg>';
 const ICO_LLAVE = '<svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="11" r="3.5"/><path d="M9.5 8.5 16 2M13.5 4.5l2 2"/></svg>';
 
 async function loadUsuarios() {
   if (!document.body.classList.contains('es-admin')) return;
   usuariosData = await api('/api/usuarios');
-  const { usuarios, roles, yo } = usuariosData;
+  const { usuarios, roles, yo, correoActivo } = usuariosData;
   const activos = usuarios.filter(u => u.activo).length;
   const plan = planData?.plan;
   $('#usr-resumen').textContent = `${usuarios.length} usuario${usuarios.length === 1 ? '' : 's'} · ${activos} activo${activos === 1 ? '' : 's'}`
@@ -1395,10 +1415,12 @@ async function loadUsuarios() {
       <div><b>${esc(u.nombre || u.usuario)}${u.id === yo ? ' <span class="pill info">Tú</span>' : ''}</b>
       <small>@${esc(u.usuario)}${u.email ? ` · ${esc(u.email)}` : ''}</small></div></div></td>
     <td><span class="pill ${u.rol === 'admin' ? 'warn' : ''}">${esc(roles[u.rol] || u.rol)}</span></td>
-    <td>${u.activo ? '<span class="pill ok">Activo</span>' : '<span class="pill danger">Desactivado</span>'}${u.debe_cambiar ? ' <span class="pill" title="Debe cambiar su contraseña temporal">Clave temporal</span>' : ''}</td>
+    <td>${u.activo ? '<span class="pill ok">Activo</span>' : '<span class="pill danger">Desactivado</span>'}${u.debe_cambiar ? ' <span class="pill" title="Debe cambiar su contraseña temporal">Clave temporal</span>'
+      : !u.ultimo_acceso && u.id !== yo ? ' <span class="pill info" title="Aún no ingresa por primera vez">Invitado</span>' : ''}</td>
     <td>${u.ultimo_acceso ? esc(fmtFecha(u.ultimo_acceso.replace(' ', 'T'))) : '<span class="muted">Nunca</span>'}</td>
     <td class="pap-acc">
       <button type="button" class="accion" style="--c:#2563eb" data-usr="editar" title="Editar">${ICO_EDITAR}<span>Editar</span></button>
+      ${correoActivo && u.email && !u.ultimo_acceso && u.id !== yo ? `<button type="button" class="accion" style="--c:#0b8f88" data-usr="invitar" title="Reenviar invitación a ${esc(u.email)}">${ICO_CORREO}<span>Reenviar</span></button>` : ''}
       <button type="button" class="accion" style="--c:#7c3aed" data-usr="clave" title="Restablecer contraseña">${ICO_LLAVE}<span>Clave</span></button>
       ${u.id === yo ? '' : `<button type="button" class="accion" style="--c:${u.activo ? '#d97706' : '#0b8f88'}" data-usr="activo"><span>${u.activo ? 'Desactivar' : 'Activar'}</span></button>
       <button type="button" class="accion" style="--c:#d64035" data-usr="eliminar" title="Eliminar">${ICO_BORRAR}</button>`}
@@ -1412,6 +1434,7 @@ function abrirDialogoUsuario(u = null) {
   $('#u-guardar span').textContent = u ? 'Guardar cambios' : 'Crear usuario';
   $('#u-usuario').disabled = Boolean(u);
   $('#u-nota').hidden = Boolean(u);
+  notaNuevoUsuario();
   if (u) { $('#u-nombre').value = u.nombre || ''; $('#u-usuario').value = u.usuario; $('#u-email').value = u.email || ''; $('#u-rol').value = u.rol; }
   $('#dlg-usuario').showModal();
 }
@@ -1425,6 +1448,17 @@ function mostrarTemporal(titulo, msg, clave) {
 $('#t-copiar').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#t-clave').textContent); $('#t-copiar span').textContent = '¡Copiada!'; } catch {}
 });
+// Al crear: con correo (y envío configurado) se invita por correo; sin correo, contraseña temporal
+function notaNuevoUsuario() {
+  const invita = usuariosData.correoActivo && $('#u-email').value.trim();
+  $('#u-nota').textContent = invita
+    ? 'Le enviaremos una invitación por correo para que cree su propia contraseña.'
+    : usuariosData.correoActivo
+      ? 'Con correo, le llega una invitación para crear su contraseña. Sin correo, se genera una contraseña temporal para entregarle.'
+      : 'Se generará una contraseña temporal que el usuario deberá cambiar al ingresar.';
+  $('#u-guardar span').textContent = usuarioEditando ? 'Guardar cambios' : invita ? 'Crear e invitar' : 'Crear usuario';
+}
+$('#u-email').addEventListener('input', () => { if (!usuarioEditando) notaNuevoUsuario(); });
 $('#btn-usr-nuevo').addEventListener('click', () => abrirDialogoUsuario());
 $('#u-cancelar').addEventListener('click', () => $('#dlg-usuario').close());
 $('#f-usuario').addEventListener('submit', async e => {
@@ -1438,7 +1472,8 @@ $('#f-usuario').addEventListener('submit', async e => {
     } else {
       const r = await api('/api/usuarios', { method: 'POST', body: { ...datos, usuario: $('#u-usuario').value } });
       $('#dlg-usuario').close();
-      mostrarTemporal('Usuario creado', `Entrega a <b>${esc(datos.nombre)}</b> (usuario <b>${esc($('#u-usuario').value)}</b>) esta contraseña temporal:`, r.claveTemporal);
+      if (r.invitado) flash(`Usuario creado. Enviamos la invitación a ${r.invitado}.`);
+      else mostrarTemporal('Usuario creado', `${r.avisoCorreo ? `<b>${esc(r.avisoCorreo)}</b> ` : ''}Entrega a <b>${esc(datos.nombre)}</b> (usuario <b>${esc($('#u-usuario').value)}</b>) esta contraseña temporal:`, r.claveTemporal);
     }
     loadUsuarios(); loadPlan();
   } catch (err) { $('#u-error').textContent = err.message; $('#u-error').hidden = false; }
@@ -1450,11 +1485,20 @@ $('#tabla-usuarios').addEventListener('click', async e => {
   const nombre = esc(u.nombre || u.usuario);
   try {
     if (b.dataset.usr === 'editar') return abrirDialogoUsuario(u);
+    if (b.dataset.usr === 'invitar') {
+      const r = await api(`/api/usuarios/${u.id}/invitar`, { method: 'POST' });
+      return flash(`Invitación reenviada a ${r.enviado}.`);
+    }
     if (b.dataset.usr === 'clave') {
-      const ok = await confirmar({ titulo: `¿Restablecer la contraseña de ${u.nombre || u.usuario}?`, tipo: 'aviso', aceptar: 'Restablecer',
-        html: '<ul><li>Se generará una contraseña temporal y se cerrarán sus sesiones abiertas.</li><li>Al ingresar deberá cambiarla.</li></ul>' });
+      const porCorreo = usuariosData.correoActivo && u.email;
+      const ok = await confirmar({ titulo: `¿Restablecer la contraseña de ${u.nombre || u.usuario}?`, tipo: 'aviso',
+        aceptar: porCorreo ? 'Enviar enlace por correo' : 'Restablecer', alternativa: porCorreo ? 'Contraseña temporal' : null,
+        html: porCorreo
+          ? `<ul><li><b>Enlace por correo</b>: le llega a <b>${esc(u.email)}</b> para que elija una nueva (vence en 24 horas).</li><li><b>Contraseña temporal</b>: se la entregas tú; se cierran sus sesiones y deberá cambiarla al ingresar.</li></ul>`
+          : '<ul><li>Se generará una contraseña temporal y se cerrarán sus sesiones abiertas.</li><li>Al ingresar deberá cambiarla.</li></ul>' });
       if (!ok) return;
-      const r = await api(`/api/usuarios/${u.id}/restablecer`, { method: 'POST' });
+      const r = await api(`/api/usuarios/${u.id}/restablecer`, { method: 'POST', body: { porCorreo: ok === true && porCorreo } });
+      if (r.enviado) return flash(`Enviamos el enlace para restablecer la contraseña a ${r.enviado}.`);
       mostrarTemporal('Contraseña restablecida', `Nueva contraseña temporal para <b>${nombre}</b>:`, r.claveTemporal);
     } else if (b.dataset.usr === 'activo') {
       if (u.activo) {
@@ -1474,6 +1518,69 @@ $('#tabla-usuarios').addEventListener('click', async e => {
     loadUsuarios(); loadPlan();
   } catch (err) { flash(err.message, true); }
 });
+
+/* ---------- Datos de la empresa (administrador) ---------- */
+async function loadEmpresaPropia() {
+  if (!document.body.classList.contains('es-admin')) return;
+  const e = await api('/api/empresa');
+  $('#emp-nombre').value = e.nombre || ''; $('#emp-rut').value = e.rut || ''; $('#emp-email').value = e.email || '';
+}
+$('#btn-save-empresa').addEventListener('click', async () => {
+  try {
+    await api('/api/empresa', { method: 'PATCH', body: { nombre: $('#emp-nombre').value, rut: $('#emp-rut').value, email: $('#emp-email').value } });
+    $('#usr-org').textContent = $('#emp-nombre').value.trim();
+    flash('Datos de la empresa guardados.');
+    loadEmpresaPropia();
+  } catch (err) { flash(err.message, true); }
+});
+
+/* ---------- Correo y registro (propietario) ---------- */
+async function loadCorreos() {
+  const filas = await api('/api/correo/ultimos').catch(() => []);
+  const cls = { enviado: 'ok', registrado: 'info', error: 'danger', enviando: 'warn' };
+  $('#tabla-correos tbody').innerHTML = filas.map(c => `<tr><td>${esc(fmtFecha(c.creado.replace(' ', 'T')))}</td><td>${esc(c.para)}</td>
+    <td>${esc(c.asunto)}</td><td><span class="pill ${cls[c.estado] || ''}" title="${esc(c.error || '')}">${esc(c.estado)}</span></td></tr>`).join('')
+    || '<tr><td colspan="4" class="muted">Todavía no se ha enviado ningún correo.</td></tr>';
+}
+$('#btn-save-correo').addEventListener('click', async () => {
+  try {
+    await api('/api/config', { method: 'PUT', body: {
+      correoProveedor: $('#m-proveedor').value, correoRemitente: $('#m-remitente').value, cfAccountId: $('#m-account').value,
+      cfApiToken: $('#m-token').value || undefined, appUrl: $('#m-appurl').value, registroAbierto: $('#m-registro').checked,
+      turnstileSiteKey: $('#m-ts-site').value, turnstileSecret: $('#m-ts-secret').value || undefined,
+    } });
+    flash('Configuración de correo y registro guardada.');
+    loadConfig();
+  } catch (e) { flash(e.message, true); }
+});
+$('#btn-correo-prueba').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/correo/prueba', { method: 'POST', body: {} });
+    flash(r.proveedor === 'cloudflare' ? `Correo de prueba enviado a ${r.para}.` : 'Sin proveedor activo: el correo quedó solo en el registro interno.', r.proveedor !== 'cloudflare');
+  } catch (e) { flash(e.message, true); }
+  loadCorreos();
+});
+
+/* ---------- Aviso del plan (prueba gratis / vencida) ---------- */
+async function avisoPlan() {
+  const el = $('#aviso-plan');
+  try {
+    const { plan } = await api('/api/plan');
+    const admin = document.body.classList.contains('es-admin');
+    const botonPlanes = admin ? '<a class="accion solido" style="--c:var(--primary)" href="#config"><span>Ver planes</span></a>' : '';
+    if (plan.estado === 'prueba' && plan.vence) {
+      const hoy = new Date().toLocaleDateString('en-CA');
+      const dias = Math.max(0, Math.round((new Date(`${plan.vence.slice(0, 10)}T00:00:00`) - new Date(`${hoy}T00:00:00`)) / 86400000));
+      el.className = 'aviso-plan';
+      el.innerHTML = `<span>🎁 Prueba gratis del plan <b>${esc(plan.nombre)}</b>: ${dias === 0 ? 'termina <b>hoy</b>' : `quedan <b>${dias} día${dias === 1 ? '' : 's'}</b>`}.</span>${botonPlanes}`;
+      el.hidden = false;
+    } else if (['vencida', 'cancelada'].includes(plan.estado)) {
+      el.className = 'aviso-plan vencida';
+      el.innerHTML = `<span>⏸ ${plan.estado === 'vencida' ? 'Tu prueba o suscripción terminó' : 'La suscripción está cancelada'}: el bot está pausado. Tus datos se conservan.</span>${botonPlanes}`;
+      el.hidden = false;
+    } else el.hidden = true;
+  } catch { el.hidden = true; }
+}
 
 /* ---------- Panel del propietario: empresas clientes ---------- */
 let miOrg = null;
@@ -1530,7 +1637,7 @@ function abrirDialogoEmpresa(e = null) {
   } else {
     $('#e-plan').value = 'pro'; $('#e-estado').value = 'prueba';
     const d = new Date(Date.now() + 14 * 86400000);
-    $('#e-vence').value = d.toISOString().slice(0, 10);   // prueba de 14 días
+    $('#e-vence').value = d.toLocaleDateString('en-CA');   // prueba de 14 días (fecha local)
   }
   $('#dlg-empresa').showModal();
 }
@@ -1628,6 +1735,7 @@ $('#planes').addEventListener('click', async e => {
     $('#usr-org').textContent = u.org_nombre || '';
     $('#usr-rol').textContent = u.rol === 'admin' ? 'Administrador' : 'Usuario';
     if (location.hash.startsWith('#config') || location.hash.startsWith('#empresas')) showTab();
+    avisoPlan();
     // Contraseña temporal: hay que cambiarla antes de seguir
     if (u.debe_cambiar) {
       $('#f-clave').reset();

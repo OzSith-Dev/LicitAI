@@ -908,7 +908,10 @@ label small.hint { margin-top: 3px; }
 .dlg-msg p { margin: 6px 0; }
 .dlg-msg ul { margin: 6px 0; padding-left: 18px; color: var(--muted); }
 .dlg-msg li { margin: 3px 0; }
-.dlg-acciones { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.dlg-acciones { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+/* Con tres opciones, la principal ocupa la fila de abajo completa */
+.dlg-acciones:has(#dlg-alt:not([hidden])) #dlg-ok { flex-basis: 100%; justify-content: center; }
+.dlg-acciones:has(#dlg-alt:not([hidden])) > :not(#dlg-ok) { flex: 1; justify-content: center; }
 
 /* ---------- Carpeta: la pestaña activa y su contenido forman una sola pieza ---------- */
 .tab-panel { --tc: #0b8f88; }
@@ -1210,3 +1213,25 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 .e-admin legend { font-size: .76rem; font-weight: 700; color: var(--accent); padding: 0 4px; }
 .pc-pronto { margin-top: auto; text-align: center; font-size: .76rem; color: var(--muted); padding: 6px; border: 1px dashed var(--border-strong); border-radius: 8px; }
 #dlg-empresa { width: min(560px, calc(100vw - 32px)); }
+
+/* Acceso: enlaces, avisos y vistas de registro / recuperación */
+.login-aviso { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--ok-soft); color: var(--ok); font-size: .84rem; }
+.login-link { all: unset; cursor: pointer; color: var(--accent); font-size: .84rem; text-decoration: none; }
+.login-link:hover { text-decoration: underline; }
+.login-link.fuerte { font-weight: 700; }
+.login-enlaces { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: .84rem; color: var(--muted); }
+.login-form .grid2 { margin-top: 0; gap: 10px; }
+.login-mensaje { text-align: center; justify-items: center; }
+.login-mensaje p { margin: 0; }
+.lm-ico { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 1.6rem; }
+.turnstile:empty { display: none; }
+.login-centro { width: min(460px, calc(100vw - 32px)); }
+
+/* Aviso del plan en la app (prueba / vencida) */
+.aviso-plan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; padding: 9px 14px; border-radius: 10px; font-size: .86rem;
+  background: var(--info-soft); color: var(--info); border: 1px solid color-mix(in srgb, var(--info) 30%, transparent); }
+.aviso-plan.vencida { background: var(--danger-soft); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+.aviso-plan b { font-weight: 800; }
+.aviso-plan .accion { margin-left: auto; }
+.correo-ult { margin-top: 10px; }
+.sub-tit-panel { margin: 16px 0 4px; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }

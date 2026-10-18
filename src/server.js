@@ -234,6 +234,9 @@ app.patch('/api/empresas/:id', soloPropietario, wrapAuth((req, res) => {
   res.json({ ok: true });
 }));
 
+// Marca de una copia por cliente: los archivos de marca/ (o MARCA_DIR) reemplazan a los de public/
+// con la misma ruta (img/logo-*.png, marca.css). En el maestro la carpeta no existe.
+app.use(express.static(path.resolve(process.env.MARCA_DIR || 'marca')));
 app.use(express.static(path.resolve('public')));
 // Copia local de los adjuntos: solo los documentos de la empresa del usuario
 app.get('/adjuntos/*ruta', (req, res) => {

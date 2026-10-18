@@ -179,6 +179,8 @@ LicitAI es el proyecto **maestro**. Un cliente con instalación propia es un clo
 |---|---|---|
 | Cruz de Piedra | `~/CruzDePiedra` | 3001 |
 
+**Marca del cliente:** la copia guarda sus logos y colores en `marca/` (versionada solo en el repositorio del cliente; el maestro no la tiene). El servidor sirve `marca/` antes que `public/`, así que `marca/img/logo-claro.png`, `logo-oscuro.png`, `logo-claro-icono.png` y `logo-oscuro-icono.png` reemplazan a los de LicitAI, y `marca/marca.css` (cargado después de `styles.css`) redefine las variables de color de los temas claro y oscuro. `MARCA_DIR` en `.env` cambia la carpeta.
+
 Traer las mejoras del maestro a una copia: `git pull upstream main && npm install`, y reiniciar la app.
 Si un cliente necesita algo que no existe, se programa en el maestro (configurable) y después se trae a la copia.
 

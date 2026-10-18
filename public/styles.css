@@ -982,8 +982,9 @@ label small.hint { margin-top: 3px; }
 }
 .bus-panel:hover .pt-resize, .bus-panel.redimensionando .pt-resize { opacity: .9; }
 .bus-panel.redimensionando { box-shadow: 0 0 0 2px var(--teal); }
-/* El log ocupa todo el alto disponible del panel de ejecución */
-.run-panel .livelog.panel-log { flex: 1 1 auto; height: auto; min-height: 220px; }
+/* El log ocupa el alto disponible del panel de ejecución sin agrandarlo: `contain: size` hace que su
+   contenido no cuente para el alto de la fila, que lo fija el panel vecino; las líneas nuevas hacen scroll */
+.run-panel .livelog.panel-log { flex: 1 1 0; height: auto; min-height: 220px; contain: size; }
 .bus-panel[data-panel="hist"] .table-wrap { flex: 1 1 auto; overflow: auto; }
 /* Arrastre */
 .bus-panel.arrastrando {
@@ -997,6 +998,7 @@ body.moviendo-panel, body.moviendo-panel * { cursor: grabbing !important; user-s
 @media (max-width: 1080px) {
   .bus-layout { grid-template-columns: 1fr; }
   .bus-layout > .bus-panel { grid-column: auto; }
+  .run-panel .livelog.panel-log { flex: none; height: 360px; }   /* en una columna no hay panel vecino */
 }
 
 /* Robot grande del panel de ejecución */

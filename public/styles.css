@@ -933,7 +933,7 @@ label small.hint { margin-top: 3px; }
 .dlg-acciones:has(#dlg-alt:not([hidden])) > :not(#dlg-ok) { flex: 1; justify-content: center; }
 
 /* ---------- Carpeta: la pestaña activa y su contenido forman una sola pieza ---------- */
-.tab-panel { --tc: #0b8f88; }
+.tab-panel { --tc: var(--accion); }
 .tab-panel.con-tabs {
   position: relative; margin-top: -2px; padding: 0 14px 14px;
   background: color-mix(in srgb, var(--tc) 6%, var(--bg));
@@ -1257,6 +1257,13 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 .correo-ult { margin-top: 10px; }
 .sub-tit-panel { margin: 16px 0 4px; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 
+/* Columna Presupuesto centrada (título y monto), para que el monto no se mueva al abrir la fila y volverse pestaña */
+@media (min-width: 821px) {
+  .col-ppto { text-align: center; }
+  .col-ppto .ppto-src { justify-content: center; }
+  .lista-head button[data-orden="presupuesto"] { justify-self: center; margin: 0; }
+}
+
 /* ---------- Pantallas grandes: el monto abierto es la pestaña (tipo fichero) del submódulo Presupuesto ----------
    El detalle usa las mismas columnas que la fila, así que su columna derecha empieza justo bajo la columna
    Presupuesto. La celda del monto baja hasta tapar el borde superior del submódulo y se funde con él. */
@@ -1277,7 +1284,5 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
   /* la pestaña y la cabecera del submódulo son una sola pieza: se resaltan juntas */
   .fila.open:has(.col-ppto[data-act]:hover, .sub-head:hover) :is(.col-ppto[data-act], .sub-head) { background: var(--rel-hover); }
   .fila.open .col-ppto[data-act]:hover .ppto-val { color: inherit; text-decoration: none; }
-  /* el monto va centrado en la pestaña */
-  .fila.open .col-ppto[data-act] { align-items: center; text-align: center; }
-  .fila.open .col-ppto[data-act] .ppto-src { justify-content: center; }
+  .fila.open .col-ppto[data-act] { align-items: center; }   /* centrado, igual que con la fila cerrada */
 }

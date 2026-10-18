@@ -243,7 +243,7 @@ const fmtProceso = t => {
 function renderTabs() {
   const nav = $('#busq-tabs');
   const panel = $('#tab-panel');
-  panel.style.setProperty('--tc', busquedas.find(b => b.keyword === tabActiva)?.color || '#0b8f88');
+  panel.style.setProperty('--tc', busquedas.find(b => b.keyword === tabActiva)?.color || 'var(--accion)');
   panel.classList.toggle('con-tabs', busquedas.length > 0);
   panel.classList.toggle('primera', !tabActiva);
   if (!busquedas.length) { nav.innerHTML = ''; return; }
@@ -257,7 +257,7 @@ function renderTabs() {
       </button>
       ${cerrar ? `<button type="button" class="btab-x" data-borrar-busq="${esc(kw)}" title="Eliminar búsqueda «${esc(kw)}»" aria-label="Eliminar búsqueda ${esc(kw)}">×</button>` : ''}
     </div>`;
-  nav.innerHTML = tab({ kw: '', color: '#0b8f88', titulo: 'Todas', sub: ultima ? `Últ. proceso ${esc(fmtProceso(ultima))}` : 'todas las búsquedas' })
+  nav.innerHTML = tab({ kw: '', color: 'var(--accion)', titulo: 'Todas', sub: ultima ? `Últ. proceso ${esc(fmtProceso(ultima))}` : 'todas las búsquedas' })
     + busquedas.map(b => tab({
       kw: b.keyword, color: b.color || '#64748b', titulo: b.keyword, cerrar: true, inactiva: !b.activa,
       sub: `${b.activa ? '' : 'Historial · '}Últ. proceso ${esc(fmtProceso(b.ultimo_proceso))}`,
@@ -306,7 +306,7 @@ function confirmar({ titulo, html, aceptar = 'Aceptar', tipo = 'peligro', altern
   $('#dlg-alt').hidden = !alternativa;
   if (alternativa) $('#dlg-alt span').textContent = alternativa;
   dlg.dataset.tipo = tipo;
-  $('#dlg-ok').style.setProperty('--c', tipo === 'aviso' ? '#d97706' : tipo === 'ok' ? '#0b8f88' : '#d64035');
+  $('#dlg-ok').style.setProperty('--c', tipo === 'aviso' ? '#d97706' : tipo === 'ok' ? 'var(--accion)' : '#d64035');
   $('#dlg-titulo').textContent = titulo;
   $('#dlg-msg').innerHTML = html;
   $('#dlg-ok').querySelector('span').textContent = aceptar;
@@ -1469,7 +1469,7 @@ async function loadUsuarios() {
       <button type="button" class="accion" style="--c:#2563eb" data-usr="editar" title="Editar">${ICO_EDITAR}<span>Editar</span></button>
       ${correoActivo && u.email && !u.ultimo_acceso && u.id !== yo ? `<button type="button" class="accion" style="--c:var(--accion)" data-usr="invitar" title="Reenviar invitación a ${esc(u.email)}">${ICO_CORREO}<span>Reenviar</span></button>` : ''}
       <button type="button" class="accion" style="--c:#7c3aed" data-usr="clave" title="Restablecer contraseña">${ICO_LLAVE}<span>Clave</span></button>
-      ${u.id === yo ? '' : `<button type="button" class="accion" style="--c:${u.activo ? '#d97706' : '#0b8f88'}" data-usr="activo"><span>${u.activo ? 'Desactivar' : 'Activar'}</span></button>
+      ${u.id === yo ? '' : `<button type="button" class="accion" style="--c:${u.activo ? '#d97706' : 'var(--accion)'}" data-usr="activo"><span>${u.activo ? 'Desactivar' : 'Activar'}</span></button>
       <button type="button" class="accion" style="--c:#d64035" data-usr="eliminar" title="Eliminar">${ICO_BORRAR}</button>`}
     </td></tr>`).join('');
 }

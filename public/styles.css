@@ -27,6 +27,7 @@
   --yellow-text: #6b5400;
   --rel: #2563eb;              /* relación presupuesto ↔ origen */
   --rel-soft: #e8f0fe;
+  --rel-hover: color-mix(in srgb, var(--rel) 22%, var(--surface));   /* pestaña y cabecera del presupuesto al pasar el mouse */
   --rel-text: #1d4ed8;
   --ok: #0f7a4a;
   --ok-soft: #e1f4ea;
@@ -440,7 +441,7 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
 
 .ppto-box { padding: 4px 12px 10px; }
 .ppto-box p { margin: 4px 0; }
-.ppto-box blockquote { margin: 6px 0; padding: 5px 10px; border-left: 3px solid var(--teal); background: var(--surface-2); font-size: .82rem; color: var(--muted); border-radius: 0 4px 4px 0; }
+.ppto-box blockquote { margin: 8px 0; padding: 7px 11px; line-height: 1.5; border-left: 3px solid var(--rel); background: var(--surface-2); font-size: .82rem; color: var(--muted); border-radius: 0 4px 4px 0; }
 .ppto-box details { margin: 6px 0; }
 .ppto-box summary { cursor: pointer; color: var(--accent); font-size: .82rem; }
 .cand { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--border); }
@@ -606,7 +607,6 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
 
 /* ---------- Conexión entre el presupuesto y su origen ---------- */
 .col-ppto[data-act] { cursor: pointer; border-radius: 6px; margin: -3px -6px; padding: 3px 6px; transition: background .15s; }
-.col-ppto[data-act]:hover { background: var(--rel-soft); }
 .col-ppto[data-act]:hover .ppto-val { color: var(--rel-text); text-decoration: underline dotted; text-underline-offset: 3px; }
 .link-fuente { cursor: pointer; color: var(--rel-text); text-decoration: underline dotted; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .link-fuente:hover { text-decoration-style: solid; }
@@ -633,10 +633,18 @@ tr.es-fuente td:first-child { box-shadow: inset 3px 0 0 var(--rel); color: var(-
   background: var(--rel-soft); border-bottom: 1px solid color-mix(in srgb, var(--rel) 35%, transparent);
   transition: background .15s;
 }
-.sub-head:hover { background: color-mix(in srgb, var(--rel) 18%, var(--surface)); }
+.sub-head:hover, .col-ppto[data-act]:hover { background: var(--rel-hover); }
 .sub-head:focus-visible { outline: 2px solid var(--rel); outline-offset: -2px; }
 .ppto-caja.plegado .sub-head { border-bottom-color: transparent; }
-.sub-tit { min-width: 0; line-height: 1.55; }
+.sub-tit { min-width: 0; flex: 1; display: grid; gap: 3px; line-height: 1.4; }
+.sub-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.sub-monto { font-size: 1.02rem; font-variant-numeric: tabular-nums; }
+.sub-origen { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: .84rem; color: var(--muted); min-width: 0; }
+.sub-origen .sub-ico { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--rel-text); stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.sub-fuente { font-weight: 650; color: var(--text); }
+.sub-sep { color: var(--muted); }
+.chip-iva { padding: 0 7px; border-radius: 999px; font-size: .72rem; font-weight: 650; line-height: 1.6; color: var(--rel-text); background: var(--surface); border: 1px solid color-mix(in srgb, var(--rel) 35%, transparent); }
+.ppto-cita mark { background: color-mix(in srgb, var(--rel) 22%, transparent); color: var(--text); font-weight: 700; padding: 0 2px; border-radius: 3px; }
 .sub-tit small { display: block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--rel-text); }
 .sub-chev {
   display: grid; place-items: center; width: 20px; height: 20px; margin-top: 2px; flex: none; border-radius: 5px;
@@ -1257,4 +1265,9 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
   }
   .fila.open .col-ppto[data-act]::after { content: none; }
   .fila.open .ppto-caja.sub { border-top-left-radius: 0; }
+  /* monto y confianza ya están en la pestaña: la cabecera muestra solo el origen */
+  .fila-det .sub-linea { display: none; }
+  /* la pestaña y la cabecera del submódulo son una sola pieza: se resaltan juntas */
+  .fila.open:has(.col-ppto[data-act]:hover, .sub-head:hover) :is(.col-ppto[data-act], .sub-head) { background: var(--rel-hover); }
+  .fila.open .col-ppto[data-act]:hover .ppto-val { color: inherit; text-decoration: none; }
 }

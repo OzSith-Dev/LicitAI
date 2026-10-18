@@ -109,23 +109,49 @@ function fuentePpto(l) {
   return doc ? { tipo: 'doc', nombre: doc.nombre, ref } : { tipo: 'otro', ref };
 }
 
+const ICO_DOC_P = '<svg class="sub-ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h6.5L15.5 6.5v11H5z"/><path d="M11.5 2.5v4h4"/></svg>';
+const ICO_FICHA_P = '<svg class="sub-ico" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="2.5" width="14" height="15" rx="2"/><path d="M6.5 7h7M6.5 10h7M6.5 13h4"/></svg>';
+
+// Texto donde aparece el monto, con el monto resaltado y "…" si la cita empieza o termina a mitad de frase
+function citaPpto(l) {
+  const t = (l.presupuesto_cita || '').trim();
+  if (!t) return '';
+  let h = esc(t);
+  const n = l.presupuesto_valor != null ? Number(l.presupuesto_valor).toLocaleString('es-CL') : '';
+  let i = n ? h.indexOf(n) : -1;
+  if (i >= 0) {
+    const fin = i + n.length;
+    if (h[i - 1] === '$') i--;
+    h = `${h.slice(0, i)}<mark>${h.slice(i, fin)}</mark>${h.slice(fin)}`;
+  }
+  const ini = /^[a-záéíóúüñ0-9,;]/.test(t) ? '…' : '';
+  const cierre = /[.!?)»”"]$/.test(t) ? '' : '…';
+  return `<blockquote class="ppto-cita">${ini}${h}${cierre}</blockquote>`;
+}
+
 // El presupuesto se muestra como un submódulo desplegable: la cabecera resume monto, fuente y confianza
 const pptoPlegados = new Set();
 function pptoDetalle(l) {
   const cands = (l.presupuesto_candidatos || []).filter(c => !(c.valor === l.presupuesto_valor && c.moneda === l.presupuesto_moneda));
   const plegado = pptoPlegados.has(l.id);
+  const tipo = fuentePpto(l)?.tipo;
+  const origen = l.presupuesto_documento ? (['doc', 'ficha'].includes(tipo) ? linkFuente(l) : esc(l.presupuesto_documento)) : '';
+  const [confTxt, confCls] = confianzaDe(l);
+  const iva = l.presupuesto_impuestos ? (l.presupuesto_impuestos === 'incluidos' ? 'IVA incluido' : 'Sin IVA') : '';
+  // Línea 1: monto y confianza (en pantallas grandes ya están en la pestaña y se ocultan). Línea 2: de dónde salió.
   const resumen = l.presupuesto_valor != null
-    ? `<b>${esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda))}</b> · fuente: ${esc(FUENTE[l.presupuesto_fuente] || '')}${l.presupuesto_documento ? ` (${['doc', 'ficha'].includes(fuentePpto(l)?.tipo)
-        ? linkFuente(l)
-        : esc(l.presupuesto_documento)})` : ''}${l.presupuesto_confianza && l.presupuesto_fuente !== 'manual' ? ` · <span class="badge ${CONF_CLS[l.presupuesto_confianza] || ''}">${esc(CONF_TXT[l.presupuesto_confianza] || l.presupuesto_confianza)}</span>` : ''}${l.presupuesto_impuestos ? ` · impuestos ${esc(l.presupuesto_impuestos)}` : ''}`
+    ? `<div class="sub-linea"><b class="sub-monto">${esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda))}</b>
+        ${l.presupuesto_fuente !== 'manual' ? `<span class="badge ${confCls}">${esc(confTxt)}</span>` : ''}</div>
+      <div class="sub-origen">${tipo === 'ficha' ? ICO_FICHA_P : ICO_DOC_P}<span class="sub-fuente">${esc(FUENTE[l.presupuesto_fuente] || '')}</span>
+        ${origen ? `<span class="sub-sep" aria-hidden="true">›</span>${origen}` : ''}${iva ? `<span class="chip-iva">${iva}</span>` : ''}</div>`
     : '<span class="muted">No se encontró el presupuesto en la ficha ni en los documentos.</span>';
   return `<div class="caja ppto-caja sub ${plegado ? 'plegado' : ''}">
-    <div class="sub-head" data-act="sub-ppto" role="button" tabindex="0" aria-expanded="${!plegado}" title="${plegado ? 'Desplegar' : 'Plegar'} el detalle del presupuesto">
-      <span class="sub-chev" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></span>
-      <div class="sub-tit"><small>Presupuesto</small><div>${resumen}</div></div>
+    <div class="sub-head" data-act="sub-ppto" role="button" tabindex="0" aria-expanded="${!plegado}">
+      <span class="sub-chev" aria-hidden="true" title="${plegado ? 'Desplegar' : 'Plegar'} el detalle del presupuesto"><svg viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></span>
+      <div class="sub-tit"><small>Presupuesto</small>${resumen}</div>
     </div>
     <div class="sub-body" ${plegado ? 'hidden' : ''}><div class="ppto-box">
-    ${l.presupuesto_cita ? `<blockquote>${esc(l.presupuesto_cita)}</blockquote>` : ''}
+    ${citaPpto(l)}
     ${l.presupuesto_nota ? `<p class="doc-err">${esc(l.presupuesto_nota)}</p>` : ''}
     ${cands.length ? `<details><summary>Otros montos encontrados en los documentos (${cands.length})</summary>
       ${cands.map((c, i) => `<div class="cand">
@@ -151,7 +177,7 @@ async function alternarSubPpto(id) {
   plegar_ ? pptoPlegados.add(id) : pptoPlegados.delete(id);
   caja.classList.toggle('plegado', plegar_);
   head.setAttribute('aria-expanded', String(!plegar_));
-  head.title = `${plegar_ ? 'Desplegar' : 'Plegar'} el detalle del presupuesto`;
+  head.querySelector('.sub-chev').title = `${plegar_ ? 'Desplegar' : 'Plegar'} el detalle del presupuesto`;
   if (plegar_) { await plegar(body, false, 180); if (pptoPlegados.has(id)) body.hidden = true; }
   else { body.hidden = false; plegar(body, true, 220); }
 }

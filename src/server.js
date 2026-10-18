@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { APP_NOMBRE, paginaConMarca } from './marca.js';
+import { APP_NOMBRE, MULTIEMPRESA, paginaConMarca } from './marca.js';
 import { execFile } from 'node:child_process';
 import express from 'express';
 import {
@@ -83,10 +83,10 @@ app.post('/api/auth/login', wrapAuth((req, res) => {
 // --- Registro público de empresas, verificación de correo y recuperación de contraseña ---
 app.get('/api/auth/publico', (req, res) => {
   const s = getSettings();
-  res.json({ registroAbierto: s.registroAbierto === 'true', turnstileSiteKey: s.turnstileSiteKey || null, diasPrueba: DIAS_PRUEBA });
+  res.json({ registroAbierto: MULTIEMPRESA && s.registroAbierto === 'true', turnstileSiteKey: s.turnstileSiteKey || null, diasPrueba: DIAS_PRUEBA });
 });
 app.post('/api/auth/registro-empresa', wrapAsync(async (req, res) => {
-  if (getSettings().registroAbierto !== 'true') throw new Error('El registro de nuevas empresas no está disponible por ahora.');
+  if (!MULTIEMPRESA || getSettings().registroAbierto !== 'true') throw new Error('El registro de nuevas empresas no está disponible por ahora.');
   limitarIp(req, 'registro', 5, 60);
   const b = req.body || {};
   await validarTurnstile(b.turnstile, req.ip);
@@ -140,7 +140,9 @@ app.post('/api/auth/restablecer', wrapAuth((req, res) => {
 app.use(exigirSesion);
 app.get('/login', (req, res) => res.type('html').send(paginaConMarca('login.html')));
 app.post('/api/auth/logout', (req, res) => { cerrarSesion(req, res); res.json({ ok: true }); });
-app.get('/api/auth/yo', (req, res) => res.json(req.usuario));
+app.get('/api/auth/yo', (req, res) => res.json({ ...req.usuario, multiempresa: MULTIEMPRESA }));
+// Empresas clientes: solo en la instalación multiempresa (SaaS)
+app.use('/api/empresas', (req, res, next) => MULTIEMPRESA ? next() : res.status(404).json({ error: 'No disponible en esta instalación.' }));
 app.post('/api/auth/clave', wrapAuth((req, res) => {
   cambiarClave(req.usuario.id, req.body?.actual, req.body?.nueva);
   res.json({ ok: true });

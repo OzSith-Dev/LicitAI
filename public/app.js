@@ -18,7 +18,7 @@ function currentTab() {
   const t = location.hash.replace('#', '').split('?')[0];
   if (t === 'ejecuciones' || t === 'bot') return 'buscador';
   if (t === 'config' && !document.body.classList.contains('es-admin')) return 'licitaciones';   // Configuración: solo administradores
-  if (t === 'empresas' && !document.body.classList.contains('es-propietario')) return 'licitaciones';
+  if (t === 'empresas' && (!document.body.classList.contains('es-propietario') || document.body.classList.contains('una-empresa'))) return 'licitaciones';
   return ['licitaciones', 'buscador', 'papelera', 'config', 'empresas'].includes(t) ? t : 'licitaciones';
 }
 function showTab() {
@@ -27,7 +27,13 @@ function showTab() {
   document.querySelectorAll('[data-tab]').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
   cerrarMenuUsuario();
   if (tab === 'config' || tab === 'buscador') loadConfig();
-  if (tab === 'config') { if (esPropietario()) { loadDiccionario(); loadCorreos(); } loadUsuarios(); loadPlan(); loadEmpresaPropia(); }
+  if (tab === 'config') {
+    if (esPropietario()) { loadDiccionario(); loadCorreos(); }
+    loadUsuarios(); loadEmpresaPropia();
+    if (!document.body.classList.contains('una-empresa')) loadPlan();
+    // Menú › Usuarios: lleva directo al administrador de usuarios
+    if (location.hash.startsWith('#config?usuarios')) requestAnimationFrame(() => $('#panel-usuarios').scrollIntoView({ block: 'start' }));
+  }
   if (tab === 'empresas') loadEmpresas();
   if (tab === 'buscador') loadEjecuciones();
   if (tab === 'papelera') loadPapelera(); else loadPapeleraResumen();
@@ -1841,6 +1847,7 @@ $('#planes').addEventListener('click', async e => {
     const u = await api('/api/auth/yo');
     document.body.classList.toggle('es-admin', u.rol === 'admin');
     document.body.classList.toggle('es-propietario', Boolean(u.es_propietario));
+    document.body.classList.toggle('una-empresa', u.multiempresa === false);
     miOrg = u.org_id;
     $('#usr-org').textContent = u.org_nombre || '';
     $('#usr-rol').textContent = u.rol === 'admin' ? 'Administrador' : 'Usuario';

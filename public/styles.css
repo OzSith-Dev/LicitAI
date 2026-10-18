@@ -1309,3 +1309,6 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
   .fila.open .col-ppto[data-act]:hover .ppto-val { color: inherit; text-decoration: none; }
   .fila.open .col-ppto[data-act] { align-items: center; }   /* centrado, igual que con la fila cerrada */
 }
+
+/* Instalación de una sola empresa (MULTIEMPRESA=false): sin empresas clientes, planes ni registro público */
+.una-empresa .solo-multiempresa { display: none !important; }

@@ -53,7 +53,8 @@
         <div class="usr-menu" id="usr-menu" role="menu" hidden>
           <div class="usr-info"><span class="usr-avatar grande" id="usr-avatar2">·</span><div><b id="usr-nombre"></b><small id="usr-usuario"></small><span class="usr-rol" id="usr-rol"></span><small class="usr-org" id="usr-org"></small></div></div>
           <a href="#config" data-tab="config" role="menuitem" class="usr-item solo-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M4.3 15.7l1.6-1.6M14.1 5.9l1.6-1.6"/></svg>Configuración</a>
-          <a href="#empresas" data-tab="empresas" role="menuitem" class="usr-item solo-propietario"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V5.5L9 3v14M9 17V8l8 2.5V17M2 17h16M5.5 7.5h1M5.5 10.5h1M5.5 13.5h1M12 12h2M12 14.5h2"/></svg>Empresas clientes</a>
+          <a href="#config?usuarios" role="menuitem" class="usr-item solo-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="7" r="3"/><path d="M2.5 16.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5M13.5 4.2a3 3 0 0 1 0 5.6M15.5 12.4c1.2.7 1.9 2 2 4.1"/></svg>Usuarios</a>
+          <a href="#empresas" data-tab="empresas" role="menuitem" class="usr-item solo-propietario solo-multiempresa"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V5.5L9 3v14M9 17V8l8 2.5V17M2 17h16M5.5 7.5h1M5.5 10.5h1M5.5 13.5h1M12 12h2M12 14.5h2"/></svg>Empresas clientes</a>
           <button type="button" role="menuitem" class="usr-item" id="usr-clave"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8.5" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>Cambiar contraseña</button>
           <button type="button" role="menuitem" class="usr-item salir" id="usr-salir"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4H5a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 5 16h3M12 6.5 15.5 10 12 13.5M15.5 10H8"/></svg>Cerrar sesión</button>
         </div>
@@ -64,7 +65,7 @@
   <main>
     <!-- LICITACIONES -->
     <section id="view-licitaciones" class="view">
-      <div class="aviso-plan" id="aviso-plan" hidden></div>
+      <div class="aviso-plan solo-multiempresa" id="aviso-plan" hidden></div>
       <div class="aviso-papelera" id="aviso-papelera" hidden>
         <span id="aviso-papelera-texto"></span>
         <a class="btn sm" href="#papelera">Revisar papelera</a>
@@ -135,7 +136,7 @@
       <div class="panel solo-admin" id="panel-empresa">
         <div class="bus-head">
           <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V6.5l6-2.5v13M9 17V8.5l8 2.5v6M2 17h16"/></svg></span>
-          <div><h2>Datos de la empresa</h2><p class="hint">Aparecen en las invitaciones y se usarán para la facturación de tu suscripción.</p></div>
+          <div><h2>Datos de la empresa</h2><p class="hint">Aparecen en las invitaciones<span class="solo-multiempresa"> y se usarán para la facturación de tu suscripción</span>.</p></div>
         </div>
         <div class="grid2">
           <label>Nombre de la empresa<input id="emp-nombre" autocomplete="organization"></label>
@@ -150,7 +151,7 @@
       <div class="panel solo-propietario" id="panel-correo">
         <div class="bus-head">
           <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="m3 5.5 7 5.5 7-5.5"/></svg></span>
-          <div><h2>Correo y registro de empresas</h2><p class="hint">Correos de confirmación, recuperación de contraseña y avisos de la prueba gratis.</p></div>
+          <div><h2>Correo<span class="solo-multiempresa"> y registro de empresas</span></h2><p class="hint">Invitaciones a usuarios y recuperación de contraseña<span class="solo-multiempresa">, confirmaciones y avisos de la prueba gratis</span>.</p></div>
         </div>
         <div id="correo-estado" class="drive-status"></div>
         <div class="grid2">
@@ -168,6 +169,7 @@
           <input id="m-appurl" placeholder="https://app.tudominio.cl">
           <span class="hint">Se usa en los enlaces de los correos. Mientras pruebas en este equipo: http://localhost:3000</span>
         </label>
+        <div class="solo-multiempresa">
         <h3 class="sub-tit-panel">Registro público</h3>
         <label class="switch"><input type="checkbox" id="m-registro"><span class="sw-track" aria-hidden="true"></span>
           <span><b>Permitir que nuevas empresas se registren</b><small>Muestra "Crea una cuenta gratis" en la pantalla de acceso (prueba de 14 días, plan Pro)</small></span></label>
@@ -176,6 +178,7 @@
           <label>Turnstile · secret key<input id="m-ts-secret" type="password" autocomplete="off"></label>
         </div>
         <span class="hint">Turnstile es el verificador anti-bots gratuito de Cloudflare; evita registros automáticos.</span>
+        </div>
         <div class="actions">
           <button class="accion solido" style="--c:var(--primary)" id="btn-save-correo" type="button"><span>Guardar</span></button>
           <button class="accion" style="--c:var(--accion)" id="btn-correo-prueba" type="button"><span>Enviar correo de prueba</span></button>
@@ -185,7 +188,7 @@
       </div>
 
       <!-- Plan y suscripción -->
-      <div class="panel solo-admin" id="panel-plan">
+      <div class="panel solo-admin solo-multiempresa" id="panel-plan">
         <div class="bus-head">
           <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="M2.5 8h15M5.5 12h3"/></svg></span>
           <div><h2>Plan y suscripción</h2><p class="hint">Límites del plan contratado y su uso actual.</p></div>

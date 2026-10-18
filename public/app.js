@@ -95,9 +95,10 @@ function linkFuente(l) {
   const f = fuentePpto(l);
   const doc = f?.tipo === 'doc' && l.documentos.find(d => d.nombre === f.nombre);
   const url = doc && (doc.local_url || doc.drive_url);
+  const txt = f?.tipo === 'ficha' ? f.campo : l.presupuesto_documento;   // "Ficha › Monto Total Estimado", sin repetir "Ficha"
   return url
-    ? `<a class="link-fuente" href="${esc(url)}" target="_blank" rel="noopener" title="Abrir ${esc(doc.nombre)}">${esc(l.presupuesto_documento)}</a>`
-    : `<span class="link-fuente" role="button" tabindex="0" data-act="ir-fuente" title="Ir al origen del monto">${esc(l.presupuesto_documento)}</span>`;
+    ? `<a class="link-fuente" href="${esc(url)}" target="_blank" rel="noopener" title="Abrir ${esc(doc.nombre)}">${esc(txt)}</a>`
+    : `<span class="link-fuente" role="button" tabindex="0" data-act="ir-fuente" title="Ir al campo en la ficha">${esc(txt)}</span>`;
 }
 
 // Dónde se obtuvo el presupuesto: un documento adjunto o un campo de la ficha
@@ -114,6 +115,16 @@ const ICO_FICHA_P = '<svg class="sub-ico" viewBox="0 0 20 20" aria-hidden="true"
 
 // Texto donde aparece el monto, con el monto resaltado y "…" si la cita empieza o termina a mitad de frase
 function citaPpto(l) {
+  // Desde la ficha: el campo con su valor y la justificación que escribió el comprador (textos completos, sin "…")
+  const f = fuentePpto(l);
+  const valorCampo = f?.tipo === 'ficha' && l.detalle?.[f.campo];
+  if (valorCampo) {
+    const just = l.detalle['Justificación del monto estimado'];
+    return `<dl class="ppto-ficha">
+      <div><dt>${esc(f.campo)}</dt><dd><b>${esc(/^\d+$/.test(String(valorCampo).trim()) ? fmtMonto(Number(valorCampo), l.presupuesto_moneda) : valorCampo)}</b></dd></div>
+      ${just ? `<div><dt>Justificación del monto</dt><dd>${esc(just)}</dd></div>` : ''}
+    </dl>`;
+  }
   const t = (l.presupuesto_cita || '').trim();
   if (!t) return '';
   let h = esc(t);
@@ -152,7 +163,7 @@ function pptoDetalle(l) {
     </div>
     <div class="sub-body" ${plegado ? 'hidden' : ''}><div class="ppto-box">
     ${citaPpto(l)}
-    ${l.presupuesto_nota ? `<p class="doc-err">${esc(l.presupuesto_nota)}</p>` : ''}
+    ${l.presupuesto_nota ? `<p class="ppto-nota"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3 18 17H2z"/><path d="M10 8.5v3.5M10 14.6v.1"/></svg><span>${esc(l.presupuesto_nota)}</span></p>` : ''}
     ${cands.length ? `<details><summary>Otros montos encontrados en los documentos (${cands.length})</summary>
       ${cands.map((c, i) => `<div class="cand">
         <div><b>${esc(fmtMonto(c.valor, c.moneda))}</b> <span class="hint">puntaje ${c.puntaje} · ${c.menciones} mención(es) · ${esc(c.documento)}</span>

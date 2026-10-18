@@ -644,6 +644,13 @@ tr.es-fuente td:first-child { box-shadow: inset 3px 0 0 var(--rel); color: var(-
 .sub-fuente { font-weight: 650; color: var(--text); }
 .sub-sep { color: var(--muted); }
 .chip-iva { padding: 0 7px; border-radius: 999px; font-size: .72rem; font-weight: 650; line-height: 1.6; color: var(--rel-text); background: var(--surface); border: 1px solid color-mix(in srgb, var(--rel) 35%, transparent); }
+.ppto-ficha { display: grid; gap: 6px; margin: 8px 0; padding: 8px 11px; border-left: 3px solid var(--rel); background: var(--surface-2); border-radius: 0 4px 4px 0; font-size: .82rem; }
+.ppto-ficha > div { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.ppto-ficha dt { color: var(--muted); }
+.ppto-ficha dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.ppto-ficha b { font-variant-numeric: tabular-nums; }
+.ppto-nota { display: flex; gap: 7px; align-items: flex-start; padding: 6px 10px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: .8rem; line-height: 1.4; }
+.ppto-nota svg { width: 15px; height: 15px; flex: none; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 .ppto-cita mark { background: color-mix(in srgb, var(--rel) 22%, transparent); color: var(--text); font-weight: 700; padding: 0 2px; border-radius: 3px; }
 .sub-tit small { display: block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--rel-text); }
 .sub-chev {
@@ -1270,4 +1277,7 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
   /* la pestaña y la cabecera del submódulo son una sola pieza: se resaltan juntas */
   .fila.open:has(.col-ppto[data-act]:hover, .sub-head:hover) :is(.col-ppto[data-act], .sub-head) { background: var(--rel-hover); }
   .fila.open .col-ppto[data-act]:hover .ppto-val { color: inherit; text-decoration: none; }
+  /* el monto va centrado en la pestaña */
+  .fila.open .col-ppto[data-act] { align-items: center; text-align: center; }
+  .fila.open .col-ppto[data-act] .ppto-src { justify-content: center; }
 }

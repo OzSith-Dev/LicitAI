@@ -1,0 +1,45 @@
+# Web + bot en el mismo servidor (por ejemplo, una VM de Google Cloud en Santiago), con HTTPS automático.
+#   cp .env.servidor.example .env   (completar DOMINIO, BOT_TOKEN y lo demás)
+#   docker compose up -d --build
+# Ver BOT-REMOTO.md.
+services:
+  web:
+    build: .
+    image: licitai
+    command: ["node", "src/server.js"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATA_DIR: /data
+      TRUST_PROXY: 1
+    volumes:
+      - ./datos/web:/data          # base de datos y adjuntos (respaldar esta carpeta)
+
+  bot:
+    build: .
+    image: licitai                 # la misma imagen que la web (la segunda construcción sale del caché)
+    depends_on: [web]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WEB_URL: http://web:3000     # por la red interna de Docker: no sale a internet
+      DATA_DIR: /data
+    volumes:
+      - ./datos/bot:/data          # copia de trabajo y caché de adjuntos del bot
+    shm_size: 1gb                  # Chromium usa /dev/shm; los 64 MB por defecto lo hacen caerse
+
+  caddy:                           # HTTPS con certificado gratuito (Let's Encrypt), renovado solo
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [web]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMINIO: ${DOMINIO}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-datos:/data
+
+volumes:
+  caddy-datos:

@@ -181,6 +181,20 @@ if (!columnasDe('licitaciones').has('org_id')) {
   }
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_documentos_lic ON documentos (org_id, licitacion_id)');
+
+// Rutas de adjuntos guardadas cuando la carpeta de datos estaba en otro lugar (p. ej. al mudar la app a un
+// servidor o a Docker): se corrigen a la carpeta actual conservando lo que va después de ".../adjuntos/"
+{
+  const fuera = db.prepare("SELECT id, local_path FROM documentos WHERE local_path IS NOT NULL AND local_path NOT LIKE ? || '%'")
+    .all(DOWNLOADS_DIR + path.sep);
+  const corregir = db.prepare('UPDATE documentos SET local_path = ? WHERE id = ?');
+  for (const d of fuera) {
+    const partes = d.local_path.split(/[\\/]/);
+    const i = partes.lastIndexOf('adjuntos');
+    if (i >= 0) corregir.run(path.join(DOWNLOADS_DIR, ...partes.slice(i + 1)), d.id);
+  }
+  if (fuera.length) console.log(`Rutas de ${fuera.length} adjunto(s) actualizadas a ${DOWNLOADS_DIR}`);
+}
 db.exec('CREATE INDEX IF NOT EXISTS idx_ejecuciones_org ON ejecuciones (org_id, id)');
 
 /* ---------- Ajustes: globales (del servicio) y por empresa ---------- */

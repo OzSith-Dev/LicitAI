@@ -1,5 +1,6 @@
-# Bot remoto de LicitAI: navegador Chromium + bot, sin la app web.
-# Se conecta a la web por HTTPS (WEB_URL + BOT_TOKEN). Ver BOT-REMOTO.md.
+# LicitAI en Docker. La misma imagen sirve para la app web y para el bot remoto:
+#   bot (por defecto): node src/bot-remoto.js   ·   web: node src/server.js
+# Ver BOT-REMOTO.md y docker-compose.yml.
 FROM node:24-bookworm-slim
 
 ENV NODE_ENV=production \
@@ -17,7 +18,8 @@ RUN npm ci --omit=dev \
  && rm -rf /var/lib/apt/lists/* /root/.npm \
  && mkdir -p /data && chown node:node /data
 
-COPY src ./src
+# Código, interfaz y marca de la copia del cliente (marca/, si existe)
+COPY . .
 
 USER node
 VOLUME /data

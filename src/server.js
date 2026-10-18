@@ -60,6 +60,8 @@ async function validarTurnstile(token, ip) {
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const app = express();
+// Detrás de un proxy con HTTPS (Caddy, nginx): la IP real del usuario y https en las direcciones que arma la app
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
 montarApiBot(app);   // bot remoto (solo con BOT_TOKEN): antes del JSON general, que tiene un límite de tamaño más chico
 app.use(express.json());
 
@@ -390,7 +392,7 @@ app.get('/api/config', (req, res) => {
     driveClientSecretSet: Boolean(s.driveClientSecret),
     driveRuta: s.driveRuta,
     drive: driveStatus(),
-    redirectUriSugerida: `http://localhost:${PORT}/oauth2callback`,
+    redirectUriSugerida: `${req.protocol}://${req.get('host')}/oauth2callback`,
     // La IA va incluida en el servicio: solo el propietario ve y cambia sus credenciales
     iaProveedor: s.iaProveedor,
     iaActiva: configIA()?.nombre || null,

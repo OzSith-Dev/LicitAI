@@ -1,10 +1,11 @@
 node_modules
 data
+datos
 .chromium-libs
 .env
 .env.*
 !.env.bot.example
+!.env.servidor.example
 .git
-marca
 get?request=*
 wget-log*

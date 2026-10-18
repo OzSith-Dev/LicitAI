@@ -42,7 +42,108 @@ Algunos detalles más:
   y los guarda en su volumen. Así puede calcular presupuestos sin volver a descargarlos de Mercado
   Público.
 
-## 1. Preparar la web
+## Opción A: web y bot en una VM de Google Cloud en Santiago (recomendada)
+
+Todo queda en un solo servidor con IP chilena, en tres contenedores:
+
+- `web`: la app y la base de datos.
+- `bot`: el navegador.
+- `caddy`: el HTTPS automático.
+
+El bot habla con la web por la red interna de Docker. Archivo: `docker-compose.yml`.
+
+### A1. Crear la VM
+
+En la consola de Google Cloud, entra a **Compute Engine › Instancias de VM › Crear instancia**:
+
+- **Región:** `southamerica-west1` (Santiago). Zona: cualquiera.
+- **Tipo de máquina:** `e2-medium` (2 vCPU, 4 GB). Chromium necesita al menos 2 GB.
+- **Disco de arranque:** Ubuntu 24.04 LTS, 30 GB.
+- **Firewall:** marca «Permitir tráfico HTTP» y «Permitir tráfico HTTPS».
+
+Después, en **Red de VPC › Direcciones IP**, reserva como **estática** la IP externa de la VM, para
+que no cambie al reiniciar.
+
+### A2. Dominio
+
+- **Con dominio propio:** crea un registro **A** (por ejemplo `licitaciones.miempresa.cl`) que apunte
+  a la IP estática.
+- **Sin dominio:** usa `<IP con guiones>.sslip.io`. Por ejemplo, para la IP `34.176.10.20` sería
+  `34-176-10-20.sslip.io`. Funciona sin configurar nada.
+
+### A3. Instalar Docker y bajar el código
+
+Entra por **SSH** (botón en la lista de VMs) y ejecuta:
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER && newgrp docker
+```
+
+El repositorio es privado, así que la VM necesita una **deploy key** de solo lectura:
+
+```bash
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 && cat ~/.ssh/id_ed25519.pub
+```
+
+Copia la línea que se imprime en GitHub › repositorio › **Settings › Deploy keys › Add deploy key**
+(sin marcar «Allow write access»). Luego:
+
+```bash
+git clone git@github.com:<usuario>/<repositorio>.git app && cd app
+cp .env.servidor.example .env && nano .env      # DOMINIO, BOT_TOKEN (openssl rand -hex 32), nombres
+mkdir -p datos/web datos/bot && sudo chown -R 1000:1000 datos
+```
+
+### A4. Traer los datos actuales (si ya hay una instalación)
+
+En el PC donde corre hoy la app, crea una copia consistente de la base y comprime los adjuntos:
+
+```bash
+cd ~/CruzDePiedra
+node -e "new (require('node:sqlite').DatabaseSync)('data/app.db').exec(\"VACUUM INTO 'respaldo.db'\")"
+tar czf datos.tgz respaldo.db -C data adjuntos
+```
+
+Sube `datos.tgz` a la VM (en la ventana SSH: ⚙ › **Subir archivo**) y en la VM:
+
+```bash
+cd ~/app && tar xzf ~/datos.tgz -C datos/web && mv datos/web/respaldo.db datos/web/app.db
+sudo chown -R 1000:1000 datos
+```
+
+Las rutas de los adjuntos se corrigen solas al iniciar.
+
+### A5. Levantar
+
+```bash
+docker compose up -d --build
+docker compose logs -f          # Ctrl+C para salir; los contenedores siguen corriendo
+```
+
+Abre `https://<DOMINIO>`. El primer certificado tarda unos segundos. Pulsa «Ejecutar bot ahora»: el
+log debe decir «Ejecución tomada por el bot remoto».
+
+Luego **detén la app del PC**, para que no queden dos instalaciones ejecutando búsquedas.
+
+### A6. Google Drive (si estaba conectado)
+
+La dirección de retorno de Drive cambia al dominio nuevo:
+
+1. En Google Cloud, entra a **APIs y servicios › Credenciales ›** el cliente OAuth de la app.
+2. En «URI de redireccionamiento autorizados», agrega `https://<DOMINIO>/oauth2callback`.
+3. En la app, ve a Configuración › Google Drive y conéctalo de nuevo.
+
+### Mantenimiento
+
+- **Actualizar:** `cd ~/app && git pull && docker compose up -d --build`
+- **Respaldar:** copia la carpeta `~/app/datos/web` (base y adjuntos).
+- **Botón «Carpeta» de los documentos:** abre el Explorador de Windows, así que en el servidor no
+  funciona. Usa «Abrir» o Drive.
+
+## Opción B: solo el bot en Chile, la web en otro lugar
+
+### B1. Preparar la web
 
 En el `.env` de la web:
 
@@ -59,7 +160,7 @@ o un túnel.
 
 Para volver al bot local, quita `BOT_TOKEN` y reinicia la web.
 
-## 2. Instalar el bot en el servidor chileno
+### B2. Instalar el bot en el servidor chileno
 
 Se necesitan Docker y Docker Compose. En el servidor:
 

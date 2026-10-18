@@ -1313,3 +1313,21 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 /* Instalación de una sola empresa (MULTIEMPRESA=false): sin empresas clientes, planes ni registro público */
 .una-empresa .solo-multiempresa { display: none !important; }
 #panel-usuarios { scroll-margin-top: 84px; }   /* al llegar desde Menú › Usuarios, el título no queda bajo la cabecera */
+
+/* ---------- Crédito "Desarrollado por OmniSoft" (mismo diseño que las otras apps de OmniSoft) ---------- */
+:root { --omni-1: #15304f; --omni-2: #348a8a; }
+:root[data-theme="dark"], .login-body { --omni-1: #dfe7f1; --omni-2: #4fb8b8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --omni-1: #dfe7f1; --omni-2: #4fb8b8; } }
+.pie-app { display: flex; justify-content: center; padding: 18px 16px 26px; }
+.omni-sign { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.omni-brand { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
+.omni-brand b { font: 700 15px/1 Poppins, Montserrat, "Segoe UI", system-ui, sans-serif; letter-spacing: -.2px; }
+.omni-1 { color: var(--omni-1); } .omni-2 { color: var(--omni-2); }
+.omni-mark { flex: none; }
+.omni-web { display: inline-flex; align-items: center; gap: 4px; padding-left: 8px; border-left: 1px solid var(--border-strong); color: var(--muted); font-weight: 600; text-decoration: none; }
+.omni-web svg { fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.omni-web:hover, .omni-brand:hover b { text-decoration: underline; }
+.omni-web:hover { color: #2e9a9c; }
+.omni-sign.on-auth { justify-content: center; margin: 14px 0 0; color: #a9b4bf; }
+.omni-sign.on-auth .omni-web { color: #a9b4bf; border-left-color: rgba(255, 255, 255, .25); }
+@media (max-width: 640px) { .omni-sign { flex-wrap: wrap; justify-content: center; row-gap: 4px; white-space: normal; } }

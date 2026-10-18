@@ -332,9 +332,10 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
 .empty { text-align: center; color: var(--muted); padding: 40px 16px; }
 
 /* ---------- Lista compacta de licitaciones ---------- */
+:root { --cols-fila: 24px 26px minmax(0, 1fr) 230px 120px 140px 34px; }   /* columnas de la lista (también las usa el detalle) */
 .lista-head, .fila-main {
   display: grid;
-  grid-template-columns: 24px 26px minmax(0, 1fr) 230px 120px 140px 34px;
+  grid-template-columns: var(--cols-fila);
   gap: 12px; align-items: center;
 }
 .lista-head {
@@ -646,7 +647,7 @@ tr.es-fuente td:first-child { box-shadow: inset 3px 0 0 var(--rel); color: var(-
 
 /* El monto de la cabecera queda "unido" al submódulo cuando la fila está abierta */
 .fila.open .col-ppto[data-act] { background: var(--rel-soft); box-shadow: inset 0 0 0 1.5px var(--rel); position: relative; }
-.fila.open .col-ppto[data-act]::after {
+.fila.open .col-ppto[data-act]::after {   /* pantallas medianas; en las grandes el monto es una pestaña */
   /* Flecha azul que une el monto de la cabecera con el submódulo Presupuesto */
   content: ''; position: absolute; z-index: 2; left: 50%; bottom: -22px; transform: translateX(-50%);
   width: 28px; height: 24px; background: var(--rel);
@@ -775,7 +776,7 @@ label small.hint { margin-top: 3px; }
 
 /* Pantallas anchas: columnas de la lista más holgadas */
 @media (min-width: 1700px) {
-  .lista-head, .fila-main { grid-template-columns: 24px 26px minmax(0, 1fr) 270px 140px 170px 34px; }
+  :root { --cols-fila: 24px 26px minmax(0, 1fr) 270px 140px 170px 34px; }
 }
 
 /* ---------- Marco del proyecto (descripción y fechas) ---------- */
@@ -1240,3 +1241,20 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 .aviso-plan .accion { margin-left: auto; }
 .correo-ult { margin-top: 10px; }
 .sub-tit-panel { margin: 16px 0 4px; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+
+/* ---------- Pantallas grandes: el monto abierto es la pestaña (tipo fichero) del submódulo Presupuesto ----------
+   El detalle usa las mismas columnas que la fila, así que su columna derecha empieza justo bajo la columna
+   Presupuesto. La celda del monto baja hasta tapar el borde superior del submódulo y se funde con él. */
+@media (min-width: 1081px) {
+  .fila-det { grid-template-columns: var(--cols-fila); column-gap: 12px; padding: 4px 12px 14px; }
+  .fila-det > .det-col:first-child { grid-column: 2 / 4; }
+  .fila-det > .det-col:last-child { grid-column: 4 / -1; }
+  .fila.open .col-ppto[data-act] {
+    --borde-ficha: color-mix(in srgb, var(--rel) 55%, var(--border));
+    align-self: stretch; display: flex; flex-direction: column; justify-content: center;
+    margin: -3px 0 -12px; padding: 3px 10px 15px; position: relative; z-index: 2;
+    background: var(--rel-soft); border: 1px solid var(--borde-ficha); border-bottom: 0; border-radius: 10px 10px 0 0; box-shadow: none;
+  }
+  .fila.open .col-ppto[data-act]::after { content: none; }
+  .fila.open .ppto-caja.sub { border-top-left-radius: 0; }
+}

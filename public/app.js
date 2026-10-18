@@ -1026,6 +1026,11 @@ async function loadConfig() {
     $('#m-proveedor').value = c.correo.proveedor;
     $('#m-remitente').value = c.correo.remitente;
     $('#m-account').value = c.correo.cfAccountId;
+    $('#m-ms-tenant').value = c.correo.msTenantId;
+    $('#m-ms-client').value = c.correo.msClientId;
+    $('#m-ms-secret').value = '';
+    $('#m-ms-secret').placeholder = c.correo.msClientSecretSet ? '•••••••• (guardado)' : 'Pega aquí el valor del secreto';
+    camposProveedorCorreo();
     $('#m-token').value = '';
     $('#m-token').placeholder = c.correo.cfApiTokenSet ? '•••••••• (guardado)' : 'Pega aquí el token';
     $('#m-appurl').value = c.correo.appUrl;
@@ -1033,10 +1038,11 @@ async function loadConfig() {
     $('#m-ts-site').value = c.registro.turnstileSiteKey;
     $('#m-ts-secret').value = '';
     $('#m-ts-secret').placeholder = c.registro.turnstileSecretSet ? '•••••••• (guardado)' : '';
-    $('#correo-estado').className = 'drive-status' + (c.correo.activo === 'cloudflare' ? ' ok' : '');
-    $('#correo-estado').textContent = c.correo.activo === 'cloudflare'
-      ? 'Cloudflare Email Sending activo: los correos se envían de verdad.'
-      : 'Sin proveedor activo: los correos no se envían, solo quedan en "Últimos correos" (útil para probar). Completa los datos de Cloudflare para activarlo.';
+    const activo = { cloudflare: 'Cloudflare Email Sending', microsoft: 'Microsoft 365' }[c.correo.activo];
+    $('#correo-estado').className = 'drive-status' + (activo ? ' ok' : '');
+    $('#correo-estado').textContent = activo
+      ? `${activo} activo: los correos se envían de verdad.`
+      : 'Sin proveedor activo: los correos no se envían, solo quedan en "Últimos correos" (útil para probar). Completa los datos del proveedor para activarlo.';
   }
   const actual = c.iaProveedor === 'gemini' ? c.gemini : c.claude;
   $('#btn-ia-borrar').hidden = !actual.configurada || actual.desdeEntorno;
@@ -1658,11 +1664,19 @@ async function loadCorreos() {
     <td>${esc(c.asunto)}</td><td><span class="pill ${cls[c.estado] || ''}" title="${esc(c.error || '')}">${esc(c.estado)}</span></td></tr>`).join('')
     || '<tr><td colspan="4" class="muted">Todavía no se ha enviado ningún correo.</td></tr>';
 }
+// Solo los campos del proveedor elegido
+function camposProveedorCorreo() {
+  const p = $('#m-proveedor').value;
+  document.querySelectorAll('#panel-correo .prov-cloudflare').forEach(e => { e.hidden = p !== 'cloudflare'; });
+  document.querySelectorAll('#panel-correo .prov-microsoft').forEach(e => { e.hidden = p !== 'microsoft'; });
+}
+$('#m-proveedor').addEventListener('change', camposProveedorCorreo);
 $('#btn-save-correo').addEventListener('click', async () => {
   try {
     await api('/api/config', { method: 'PUT', body: {
       correoProveedor: $('#m-proveedor').value, correoRemitente: $('#m-remitente').value, cfAccountId: $('#m-account').value,
-      cfApiToken: $('#m-token').value || undefined, appUrl: $('#m-appurl').value, registroAbierto: $('#m-registro').checked,
+      cfApiToken: $('#m-token').value || undefined,
+      msTenantId: $('#m-ms-tenant').value, msClientId: $('#m-ms-client').value, msClientSecret: $('#m-ms-secret').value || undefined, appUrl: $('#m-appurl').value, registroAbierto: $('#m-registro').checked,
       turnstileSiteKey: $('#m-ts-site').value, turnstileSecret: $('#m-ts-secret').value || undefined,
     } });
     flash('Configuración de correo y registro guardada.');
@@ -1672,7 +1686,7 @@ $('#btn-save-correo').addEventListener('click', async () => {
 $('#btn-correo-prueba').addEventListener('click', async () => {
   try {
     const r = await api('/api/correo/prueba', { method: 'POST', body: {} });
-    flash(r.proveedor === 'cloudflare' ? `Correo de prueba enviado a ${r.para}.` : 'Sin proveedor activo: el correo quedó solo en el registro interno.', r.proveedor !== 'cloudflare');
+    flash(r.proveedor !== 'registro' ? `Correo de prueba enviado a ${r.para}.` : 'Sin proveedor activo: el correo quedó solo en el registro interno.', r.proveedor === 'registro');
   } catch (e) { flash(e.message, true); }
   loadCorreos();
 });

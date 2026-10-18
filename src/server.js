@@ -402,6 +402,7 @@ app.get('/api/config', (req, res) => {
     gemini: { configurada: Boolean(s.geminiApiKey || process.env.GEMINI_API_KEY), desdeEntorno: !s.geminiApiKey && Boolean(process.env.GEMINI_API_KEY), modelo: s.geminiModelo },
     ...(req.usuario.es_propietario ? {
       correo: { proveedor: s.correoProveedor || 'registro', activo: configCorreo().proveedor, cfAccountId: s.cfAccountId || '', cfApiTokenSet: Boolean(s.cfApiToken),
+        msTenantId: s.msTenantId || '', msClientId: s.msClientId || '', msClientSecretSet: Boolean(s.msClientSecret),
         remitente: s.correoRemitente || '', appUrl: s.appUrl || '' },
       registro: { abierto: s.registroAbierto === 'true', turnstileSiteKey: s.turnstileSiteKey || '', turnstileSecretSet: Boolean(s.turnstileSecret) },
     } : {}),
@@ -413,7 +414,7 @@ app.get('/api/config', (req, res) => {
 const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloHoras'];
 const CONFIG_PROPIETARIO = ['driveClientId', 'driveClientSecret', 'iaProveedor', 'anthropicApiKey', 'borrarAnthropicApiKey', 'iaModelo',
   'geminiApiKey', 'borrarGeminiApiKey', 'geminiModelo',
-  'correoProveedor', 'cfAccountId', 'cfApiToken', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto'];
+  'correoProveedor', 'cfAccountId', 'cfApiToken', 'msTenantId', 'msClientId', 'msClientSecret', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto'];
 app.put('/api/config', wrap((req, res) => {
   const b = req.body;
   if (!req.usuario.es_propietario && CONFIG_PROPIETARIO.some(k => b[k] !== undefined)) {
@@ -451,7 +452,10 @@ app.put('/api/config', wrap((req, res) => {
   if (b.borrarGeminiApiKey) setSetting('geminiApiKey', '');
   if (b.geminiModelo) setSetting('geminiModelo', String(b.geminiModelo).trim());
   // Correo y registro público (servicio)
-  if (b.correoProveedor === 'cloudflare' || b.correoProveedor === 'registro') setSetting('correoProveedor', b.correoProveedor);
+  if (['cloudflare', 'microsoft', 'registro'].includes(b.correoProveedor)) setSetting('correoProveedor', b.correoProveedor);
+  if (b.msTenantId != null) setSetting('msTenantId', String(b.msTenantId).trim());
+  if (b.msClientId != null) setSetting('msClientId', String(b.msClientId).trim());
+  if (b.msClientSecret) setSetting('msClientSecret', String(b.msClientSecret).trim());
   if (b.cfAccountId != null) setSetting('cfAccountId', String(b.cfAccountId).trim());
   if (b.cfApiToken) setSetting('cfApiToken', String(b.cfApiToken).trim());
   if (b.correoRemitente != null) setSetting('correoRemitente', String(b.correoRemitente).trim());

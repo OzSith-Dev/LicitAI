@@ -143,7 +143,7 @@
           <label>RUT<input id="emp-rut" placeholder="76.123.456-7"></label>
         </div>
         <label>Correo de facturación<input id="emp-email" type="email" placeholder="facturacion@tuempresa.cl">
-          <span class="hint">Recibe los avisos de la suscripción y los comprobantes de pago.</span></label>
+          <span class="hint solo-multiempresa">Recibe los avisos de la suscripción y los comprobantes de pago.</span></label>
         <div class="actions"><button class="accion solido" style="--c:var(--primary)" id="btn-save-empresa" type="button"><span>Guardar</span></button></div>
       </div>
 
@@ -156,14 +156,18 @@
         <div id="correo-estado" class="drive-status"></div>
         <div class="grid2">
           <label>Proveedor
-            <select id="m-proveedor"><option value="cloudflare">Cloudflare Email Sending</option><option value="registro">Sin envío (solo registro interno)</option></select>
+            <select id="m-proveedor"><option value="microsoft">Microsoft 365 (Outlook)</option><option value="cloudflare">Cloudflare Email Sending</option><option value="registro">Sin envío (solo registro interno)</option></select>
           </label>
           <label>Remitente
             <input id="m-remitente" placeholder="LicitAI &lt;no-responder@tudominio.cl&gt;">
-            <span class="hint">El dominio debe estar habilitado en Email Sending de tu cuenta Cloudflare.</span>
+            <span class="hint prov-cloudflare">El dominio debe estar habilitado en Email Sending de tu cuenta Cloudflare.</span>
+            <span class="hint prov-microsoft">Una casilla real de Microsoft 365 (o buzón compartido) desde la que se envía.</span>
           </label>
-          <label>Account ID de Cloudflare<input id="m-account" autocomplete="off"></label>
-          <label>API token (permiso Email Sending: Edit)<input id="m-token" type="password" autocomplete="off"></label>
+          <label class="prov-cloudflare">Account ID de Cloudflare<input id="m-account" autocomplete="off"></label>
+          <label class="prov-cloudflare">API token (permiso Email Sending: Edit)<input id="m-token" type="password" autocomplete="off"></label>
+          <label class="prov-microsoft">ID de inquilino (tenant ID)<input id="m-ms-tenant" autocomplete="off" placeholder="xxxxxxxx-xxxx-…"></label>
+          <label class="prov-microsoft">ID de aplicación (cliente)<input id="m-ms-client" autocomplete="off" placeholder="xxxxxxxx-xxxx-…"></label>
+          <label class="prov-microsoft">Secreto de cliente (valor)<input id="m-ms-secret" type="password" autocomplete="off"></label>
         </div>
         <label>Dirección pública de la app
           <input id="m-appurl" placeholder="https://app.tudominio.cl">

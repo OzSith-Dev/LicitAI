@@ -1,6 +1,7 @@
 // Envío de correos transaccionales (verificación de cuenta, recuperación de contraseña, avisos de la prueba).
-// El proveedor es intercambiable: 'cloudflare' (Email Sending, API REST) o 'registro' (no envía: guarda el
-// correo en la tabla correos_salientes; sirve para desarrollo y mientras no haya proveedor configurado).
+// El proveedor es intercambiable: 'cloudflare' (Email Sending, API REST), 'microsoft' (Microsoft 365 por la
+// API Graph, para dominios con correo en Outlook/Exchange Online) o 'registro' (no envía: guarda el correo en
+// la tabla correos_salientes; sirve para desarrollo y mientras no haya proveedor configurado).
 import { db, getSettings } from './db.js';
 import { APP_NOMBRE } from './marca.js';
 
@@ -11,7 +12,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS correos_salientes (
 
 export function configCorreo() {
   const s = getSettings();
-  const proveedor = s.correoProveedor === 'cloudflare' && s.cfAccountId && s.cfApiToken && s.correoRemitente ? 'cloudflare' : 'registro';
+  const proveedor = s.correoProveedor === 'cloudflare' && s.cfAccountId && s.cfApiToken && s.correoRemitente ? 'cloudflare'
+    : s.correoProveedor === 'microsoft' && s.msTenantId && s.msClientId && s.msClientSecret && s.correoRemitente ? 'microsoft'
+    : 'registro';
   return { proveedor, remitente: s.correoRemitente || `${APP_NOMBRE} <no-responder@localhost>`, appUrl: (s.appUrl || 'http://localhost:3000').replace(/\/+$/, '') };
 }
 
@@ -36,6 +39,43 @@ async function enviarCloudflare({ para, asunto, html, texto }) {
   return data.result;
 }
 
+// Microsoft 365: app registrada en Entra ID con el permiso de aplicación Mail.Send (consentido por un
+// administrador). Envía desde la casilla del remitente; el nombre visible es el de esa casilla.
+let tokenMs = null;
+async function tokenMicrosoft(s) {
+  if (tokenMs && tokenMs.clave === s.msClientId && tokenMs.vence > Date.now() + 60_000) return tokenMs.valor;
+  const res = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(s.msTenantId)}/oauth2/v2.0/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: s.msClientId, client_secret: s.msClientSecret, scope: 'https://graph.microsoft.com/.default' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Microsoft rechazó las credenciales: ${data.error_description?.split('\r')[0] || data.error || `HTTP ${res.status}`}`);
+  tokenMs = { clave: s.msClientId, valor: data.access_token, vence: Date.now() + (data.expires_in || 3600) * 1000 };
+  return tokenMs.valor;
+}
+const direccionDe = remitente => (String(remitente).match(/<([^>]+)>/)?.[1] || String(remitente)).trim();
+
+async function enviarMicrosoft({ para, asunto, html }) {
+  const s = getSettings();
+  const desde = direccionDe(s.correoRemitente);
+  const res = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(desde)}/sendMail`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${await tokenMicrosoft(s)}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: { subject: asunto, body: { contentType: 'HTML', content: html }, toRecipients: [{ emailAddress: { address: para } }] },
+      saveToSentItems: false,
+    }),
+  });
+  if (res.status === 202) return;
+  const e = (await res.json().catch(() => ({}))).error || {};
+  const motivo = {
+    ErrorAccessDenied: 'la app no tiene el permiso Mail.Send de aplicación con consentimiento de administrador',
+    ResourceNotFound: `no existe la casilla ${desde} en Microsoft 365`, MailboxNotEnabledForRESTAPI: `la casilla ${desde} no tiene licencia de Exchange Online`,
+  }[e.code];
+  throw new Error(`Microsoft 365 no envió el correo: ${motivo || e.message || `HTTP ${res.status}`}`);
+}
+
 /** Envía un correo; siempre queda registrado en correos_salientes (con su estado). */
 export async function enviarCorreo({ para, asunto, html, texto }) {
   const { proveedor } = configCorreo();
@@ -46,7 +86,8 @@ export async function enviarCorreo({ para, asunto, html, texto }) {
     return { proveedor };
   }
   try {
-    await enviarCloudflare({ para, asunto, html, texto });
+    if (proveedor === 'microsoft') await enviarMicrosoft({ para, asunto, html, texto });
+    else await enviarCloudflare({ para, asunto, html, texto });
     db.prepare("UPDATE correos_salientes SET estado = 'enviado' WHERE id = ?").run(reg);
     return { proveedor };
   } catch (e) {

@@ -1312,3 +1312,4 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 
 /* Instalación de una sola empresa (MULTIEMPRESA=false): sin empresas clientes, planes ni registro público */
 .una-empresa .solo-multiempresa { display: none !important; }
+#panel-usuarios { scroll-margin-top: 84px; }   /* al llegar desde Menú › Usuarios, el título no queda bajo la cabecera */

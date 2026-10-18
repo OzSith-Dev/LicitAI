@@ -357,7 +357,9 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
 .lista-head button.activo { color: var(--accent); background: var(--accent-soft); }
 .lista-head .orden { display: none; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; }
 .lista-head button.activo .orden { display: inline-block; }
-.lista-head button[data-orden="cierre"].activo .orden { transform: rotate(180deg); }
+.lista-head .orden { transition: transform .15s; }
+/* triángulo hacia abajo = de mayor a menor (o más reciente primero); hacia arriba = al revés. Cierre parte hacia arriba */
+.lista-head button.activo.inv .orden, .lista-head button[data-orden="cierre"].activo:not(.inv) .orden { transform: rotate(180deg); }
 
 .lista { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
 .lista:empty { display: none; }

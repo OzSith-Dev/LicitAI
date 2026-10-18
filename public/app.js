@@ -346,8 +346,19 @@ function filtradas() {
     docs: (a, b) => b.documentos.length - a.documentos.length,
     presupuesto: (a, b) => (b.presupuesto_moneda === 'CLP' ? b.presupuesto_valor : -1) - (a.presupuesto_moneda === 'CLP' ? a.presupuesto_valor : -1),
   }[orden];
-  return list.sort(key);
+  // Las que no tienen el dato quedan siempre al final, también con el orden invertido
+  const sinDato = {
+    publicacion: l => !l.fecha_publicacion, cierre: l => !l.fecha_cierre,
+    presupuesto: l => l.presupuesto_valor == null || l.presupuesto_moneda !== 'CLP', docs: () => false,
+  }[orden];
+  return list.sort((a, b) => (sinDato(a) - sinDato(b)) || (ordenInverso ? key(b, a) : key(a, b)));
 }
+
+let ordenInverso = false;   // true: sentido contrario al habitual de la columna
+const SENTIDO_ORDEN = {
+  publicacion: ['más recientes primero', 'más antiguas primero'], cierre: ['próximas a cerrar primero', 'las que cierran más tarde primero'],
+  presupuesto: ['de mayor a menor', 'de menor a mayor'], docs: ['más documentos primero', 'menos documentos primero'],
+};
 
 // Panel KPI: las tarjetas con filtro asociado se activan con un clic
 let fConf = '';                  // filtro por grado de confianza del presupuesto
@@ -604,7 +615,13 @@ function renderLicitaciones() {
   const enPestana = licitaciones.filter(enTab).length;
   $('#contador').textContent = list.length === enPestana ? `${list.length} licitaciones` : `${list.length} de ${enPestana}`;
   const orden = $('#f-orden').value;
-  document.querySelectorAll('#lista-head [data-orden]').forEach(b => b.classList.toggle('activo', b.dataset.orden === orden));
+  document.querySelectorAll('#lista-head [data-orden]').forEach(b => {
+    const activo = b.dataset.orden === orden;
+    b.classList.toggle('activo', activo);
+    b.classList.toggle('inv', activo && ordenInverso);
+    const [normal, inverso] = SENTIDO_ORDEN[b.dataset.orden];
+    b.title = activo ? `Ordenado: ${ordenInverso ? inverso : normal}. Clic para invertir` : `Ordenar por ${b.textContent.trim().toLowerCase()}`;
+  });
   if (!list.length) {
     $('#lista').innerHTML = `<div class="empty">${licitaciones.length ? 'Ninguna licitación coincide con los filtros.' : 'Aún no hay licitaciones. Configura tus palabras clave en <a href="#buscador">Buscador</a> y ejecuta el bot.'}</div>`;
   }
@@ -673,12 +690,15 @@ function renderFila(id) {
 
 let tBusqueda;
 $('#f-texto').addEventListener('input', () => { clearTimeout(tBusqueda); tBusqueda = setTimeout(() => { limite = PASO; renderLicitaciones(); }, 120); });
-['#f-cierre', '#f-orden', '#f-fav'].forEach(s => $(s).addEventListener('input', () => { limite = PASO; renderLicitaciones(); }));
+['#f-cierre', '#f-orden', '#f-fav'].forEach(s => $(s).addEventListener('input', () => { if (s === '#f-orden') ordenInverso = false; limite = PASO; renderLicitaciones(); }));
 $('#btn-mas').addEventListener('click', () => { limite += PASO; renderLicitaciones(); });
+// Clic en el título de una columna: ordena por ella; otro clic en la misma invierte el sentido
 $('#lista-head').addEventListener('click', e => {
   const b = e.target.closest('[data-orden]');
   if (!b) return;
+  ordenInverso = $('#f-orden').value === b.dataset.orden ? !ordenInverso : false;
   $('#f-orden').value = b.dataset.orden;
+  limite = PASO;
   renderLicitaciones();
 });
 // "/" enfoca la búsqueda

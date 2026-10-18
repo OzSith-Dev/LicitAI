@@ -5,22 +5,32 @@ import { getPlan } from './planes.js';
 
 // Estado de la ejecución de cada empresa, consultado por la app web. El bot atiende a una empresa a la
 // vez (un solo navegador en el servidor): las demás esperan en la cola.
+//
+// Bot remoto: con BOT_TOKEN definido, la web no abre el navegador; las ejecuciones quedan en la cola hasta
+// que el bot remoto (bot-remoto.js, p. ej. en un servidor en Chile) las toma por la API /api/bot.
+export const BOT_REMOTO = Boolean(process.env.BOT_TOKEN);
+const SIN_LATIDO_MS = 10 * 60 * 1000;   // si el bot remoto no reporta en este tiempo, la ejecución se da por interrumpida
+
 const estados = new Map();
 const cola = [];
 let ocupado = false;
+let ultimoContactoBot = 0;
 const timers = new Map();
 
 function estadoDe(org) {
   if (!estados.has(org)) estados.set(org, { corriendo: false, enCola: false, detener: false, log: [], inicio: null, resumen: null, progreso: null });
   return estados.get(org);
 }
+const hora = () => new Date().toLocaleTimeString('es-CL');
+const botConectado = () => Date.now() - ultimoContactoBot < 60_000;
 
 /** Estado de la empresa en curso. */
 export function runState() {
   const s = estadoDe(orgId());
   const posicion = s.enCola ? cola.indexOf(orgId()) + 1 : 0;
   return { corriendo: s.corriendo || s.enCola, enCola: s.enCola, posicionCola: posicion, inicio: s.inicio,
-    resumen: s.resumen, progreso: s.progreso, log: s.log.slice(-300) };
+    resumen: s.resumen, progreso: s.progreso, log: s.log.slice(-300),
+    bot: BOT_REMOTO ? (botConectado() ? 'remoto' : 'remoto-desconectado') : 'local' };
 }
 
 export function stopRun() {
@@ -29,7 +39,9 @@ export function stopRun() {
   if (s.enCola) {
     cola.splice(cola.indexOf(org), 1);
     Object.assign(s, { enCola: false });
-    s.log.push(`[${new Date().toLocaleTimeString('es-CL')}] Ejecución cancelada antes de empezar.`);
+    s.log.push(`[${hora()}] Ejecución cancelada antes de empezar.`);
+    s.esperando?.resolve(null);
+    delete s.esperando;
   } else if (s.corriendo) s.detener = true;
 }
 
@@ -42,7 +54,8 @@ export function startRun(origen = 'manual') {
   const plan = getPlan();
   if (!['prueba', 'activa'].includes(plan.estado)) throw new Error('La suscripción no está activa; el bot no puede ejecutarse.');
   Object.assign(s, { enCola: true, detener: false, log: [], inicio: null, resumen: null, progreso: null });
-  if (ocupado) s.log.push(`[${new Date().toLocaleTimeString('es-CL')}] En cola: el bot está atendiendo otra búsqueda; empezará en cuanto termine.`);
+  if (ocupado) s.log.push(`[${hora()}] En cola: el bot está atendiendo otra búsqueda; empezará en cuanto termine.`);
+  else if (BOT_REMOTO && !botConectado()) s.log.push(`[${hora()}] En cola: el bot remoto no está conectado; empezará en cuanto se conecte.`);
   return new Promise((resolve, reject) => {
     cola.push(org);
     s.esperando = { origen, resolve, reject };
@@ -51,7 +64,7 @@ export function startRun(origen = 'manual') {
 }
 
 function siguiente() {
-  if (ocupado || cola.length === 0) return;
+  if (BOT_REMOTO || ocupado || cola.length === 0) return;   // en modo remoto la toma el bot (tomarTrabajo)
   const org = cola.shift();
   const s = estadoDe(org);
   const { origen, resolve, reject } = s.esperando;
@@ -60,38 +73,116 @@ function siguiente() {
   conOrg(org, () => ejecutar(org, origen)).then(resolve, reject).finally(() => { ocupado = false; siguiente(); });
 }
 
-async function ejecutar(org, origen) {
+/* ---------- Partes comunes de una ejecución (local o remota) ---------- */
+
+function iniciar(org, origen) {
   const s = estadoDe(org);
   Object.assign(s, { corriendo: true, enCola: false, inicio: new Date().toISOString() });
-  const ejecucionId = crearEjecucion();
-  const log = msg => {
-    const line = `[${new Date().toLocaleTimeString('es-CL')}] ${msg}`;
+  s.ejecucionId = crearEjecucion();
+  s.anotar = msg => {
+    const line = `[${hora()}] ${msg}`;
     s.log.push(line);
     console.log(`[org ${org}] ${line}`);
   };
-  log(`Inicio de ejecución (${origen})`);
-  const terminar = (estado, resumen) => {
-    s.resumen = resumen;
-    cerrarEjecucion(ejecucionId, estado, resumen, s.log.join('\n'));
-    s.corriendo = false;
-  };
+  s.anotar(`Inicio de ejecución (${origen})`);
+  return s;
+}
+
+function finalizar(s, resumen) {
+  const log = s.anotar;
+  log(`Fin: ${resumen.encontradas} encontradas · ${resumen.fichas} fichas leídas · ${resumen.procesadas} con adjuntos descargados`
+    + ` · ${resumen.pendientes} con adjuntos pendientes · ${resumen.documentos} documentos · ${resumen.conPresupuesto} con presupuesto · ${resumen.errores} errores`);
+  if (resumen.encontradas > resumen.fichas + resumen.errores) log(`(${resumen.encontradas - resumen.fichas - resumen.errores} ya estaban completas de ejecuciones anteriores)`);
+  const v = gestionarVencidas();
+  if (v.movidas) log(`🗑 ${v.movidas} licitación(es) vencida(s) pasaron a la papelera`);
+  if (v.borradas) log(`🗑 ${v.borradas} licitación(es) vencida(s) sin ★ se borraron automáticamente`);
+  if (resumen.bloqueado) log('Aviso: Mercado Público bloqueó la página de adjuntos (verificación anti-bots). Las fichas sí se leyeron; los adjuntos quedan pendientes para una próxima ejecución.');
+  terminar(s, s.detener ? 'detenida' : 'ok', resumen);
+}
+
+function terminar(s, estado, resumen) {
+  s.resumen = resumen;
+  cerrarEjecucion(s.ejecucionId, estado, resumen, s.log.join('\n'));
+  s.corriendo = false;
+}
+
+async function ejecutar(org, origen) {
+  const s = iniciar(org, origen);
   try {
     // progreso: en qué licitación va del total encontrado (p. ej. 19 de 60)
-    const resumen = await runBot({ log, shouldStop: () => s.detener, progreso: (actual, total, id) => { s.progreso = { actual, total, id }; } });
-    log(`Fin: ${resumen.encontradas} encontradas · ${resumen.fichas} fichas leídas · ${resumen.procesadas} con adjuntos descargados`
-      + ` · ${resumen.pendientes} con adjuntos pendientes · ${resumen.documentos} documentos · ${resumen.conPresupuesto} con presupuesto · ${resumen.errores} errores`);
-    if (resumen.encontradas > resumen.fichas + resumen.errores) log(`(${resumen.encontradas - resumen.fichas - resumen.errores} ya estaban completas de ejecuciones anteriores)`);
-    const v = gestionarVencidas();
-    if (v.movidas) log(`🗑 ${v.movidas} licitación(es) vencida(s) pasaron a la papelera`);
-    if (v.borradas) log(`🗑 ${v.borradas} licitación(es) vencida(s) sin ★ se borraron automáticamente`);
-    if (resumen.bloqueado) log('Aviso: Mercado Público bloqueó la página de adjuntos (verificación anti-bots). Las fichas sí se leyeron; los adjuntos quedan pendientes para una próxima ejecución.');
-    terminar(s.detener ? 'detenida' : 'ok', resumen);
+    const resumen = await runBot({ log: s.anotar, shouldStop: () => s.detener, progreso: (actual, total, id) => { s.progreso = { actual, total, id }; } });
+    finalizar(s, resumen);
     return resumen;
   } catch (e) {
-    log(`Error fatal: ${e.message}`);
-    terminar('error', { error: e.message });
+    s.anotar(`Error fatal: ${e.message}`);
+    terminar(s, 'error', { error: e.message });
     throw e;
   }
+}
+
+/* ---------- Bot remoto (lo usa la API /api/bot de server.js) ---------- */
+
+const remotaPorId = ejecucionId => [...estados.entries()].find(([, s]) => s.corriendo && s.remota && s.ejecucionId === ejecucionId);
+
+/** El bot remoto pide trabajo: devuelve { org, ejecucionId } o null si no hay nada en la cola. */
+export function tomarTrabajo() {
+  ultimoContactoBot = Date.now();
+  if (!BOT_REMOTO || ocupado || cola.length === 0) return null;
+  const org = cola.shift();
+  const s = estadoDe(org);
+  const { origen, resolve, reject } = s.esperando;
+  delete s.esperando;
+  ocupado = true;
+  conOrg(org, () => iniciar(org, origen));
+  Object.assign(s, { remota: true, latido: Date.now(), resolver: resolve, rechazar: reject });
+  s.anotar('Ejecución tomada por el bot remoto');
+  return { org, ejecucionId: s.ejecucionId };
+}
+
+/** Avance que reporta el bot remoto (líneas nuevas del log y progreso). Devuelve si el usuario pidió detener. */
+export function avanceRemoto(ejecucionId, { lineas = [], progreso } = {}) {
+  ultimoContactoBot = Date.now();
+  const r = remotaPorId(ejecucionId);
+  if (!r) return { detener: true, desconocida: true };
+  const [org, s] = r;
+  for (const l of lineas) { s.log.push(String(l)); console.log(`[org ${org}] ${l}`); }
+  if (progreso) s.progreso = progreso;
+  s.latido = Date.now();
+  return { detener: s.detener };
+}
+
+/** Fin de una ejecución remota, después de aplicar sus cambios. */
+export function finRemoto(ejecucionId, { lineas = [], resumen, error } = {}) {
+  ultimoContactoBot = Date.now();
+  const r = remotaPorId(ejecucionId);
+  if (!r) return false;
+  const [org, s] = r;
+  for (const l of lineas) s.log.push(String(l));
+  conOrg(org, () => {
+    if (error) { s.anotar(`Error fatal: ${error}`); terminar(s, 'error', { error }); }
+    else finalizar(s, resumen);
+  });
+  const { resolver, rechazar } = s;
+  Object.assign(s, { remota: false, resolver: null, rechazar: null });
+  if (error) rechazar?.(new Error(error)); else resolver?.(resumen);
+  ocupado = false;
+  return true;
+}
+
+/** Empresa dueña de una ejecución remota en curso (para validar lo que envía el bot). */
+export const orgDeRemota = ejecucionId => remotaPorId(ejecucionId)?.[0] ?? null;
+
+// Si el bot remoto se cae a mitad de camino, la empresa no queda bloqueada para siempre
+if (BOT_REMOTO) {
+  setInterval(() => {
+    for (const [org, s] of estados) {
+      if (!s.corriendo || !s.remota || Date.now() - s.latido < SIN_LATIDO_MS) continue;
+      conOrg(org, () => { s.anotar('El bot remoto dejó de responder; la ejecución se da por interrumpida.'); terminar(s, 'interrumpida', { error: 'Bot remoto sin respuesta' }); });
+      s.rechazar?.(new Error('Bot remoto sin respuesta'));
+      Object.assign(s, { remota: false, resolver: null, rechazar: null });
+      ocupado = false;
+    }
+  }, 60_000).unref();
 }
 
 /** Programa las ejecuciones automáticas de cada empresa (cada N horas; 0 = desactivado). */

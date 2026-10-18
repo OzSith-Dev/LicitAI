@@ -26,6 +26,7 @@ import {
 import { revisarPruebas } from './suscripcion.js';
 import { PLANES, ESTADOS_PLAN, getPlan, setPlan, verificarLimite, usoPlan } from './planes.js';
 import { runState, startRun, stopRun, scheduleRuns } from './runner.js';
+import { montarApiBot } from './bot-api.js';
 
 function wrapAuth(fn) {
   return (req, res) => { try { fn(req, res); } catch (e) { res.status(400).json({ error: e.message, codigo: e.codigo }); } };
@@ -59,6 +60,7 @@ async function validarTurnstile(token, ip) {
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const app = express();
+montarApiBot(app);   // bot remoto (solo con BOT_TOKEN): antes del JSON general, que tiene un límite de tamaño más chico
 app.use(express.json());
 
 // --- Acceso (login) ---

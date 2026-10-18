@@ -1,0 +1,10 @@
+node_modules
+data
+.chromium-libs
+.env
+.env.*
+!.env.bot.example
+.git
+marca
+get?request=*
+wget-log*

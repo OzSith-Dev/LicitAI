@@ -42,11 +42,14 @@ Node.js 24 (ESM), sin framework de frontend.
 | `src/ia.js` | Claude (`@anthropic-ai/sdk`) y Gemini (`@google/genai`) detrás de la misma interfaz |
 | `src/drive.js` | OAuth2 (scope `drive.file`) y subida de archivos |
 | `src/db.js` | SQLite con `node:sqlite`, migraciones simples con `ALTER TABLE` |
-| `src/runner.js` | Una ejecución a la vez y programación cada N horas |
+| `src/runner.js` | Cola (una ejecución a la vez) y programación cada N horas; con `BOT_TOKEN` la cola la atiende el bot remoto |
+| `src/bot-remoto.js`, `src/bot-api.js`, `src/sincro.js` | Bot separado de la web (Docker en un servidor en Chile): ver `BOT-REMOTO.md` |
 | `src/server.js` | API REST con Express 5 y archivos estáticos |
 | `public/` | Interfaz (HTML, CSS y JS sin dependencias) |
 
 Las credenciales (Drive y las keys de IA) se guardan en la tabla `settings` de `data/app.db`, no en `.env`.
+
+**Bot remoto (18-10-2026):** el bot puede correr separado de la web, en Docker en un servidor chileno, porque Mercado Público restringe el acceso internacional. La web pone las ejecuciones en cola y el bot las toma por HTTPS con `BOT_TOKEN`, trabaja sobre una copia local de los datos de la empresa y devuelve solo los cambios y los adjuntos nuevos. Detalles e instalación en `BOT-REMOTO.md`.
 
 ## 4. Hallazgos sobre Mercado Público (importantes)
 

@@ -1,0 +1,18 @@
+# Bot remoto en un servidor en Chile:
+#   cp .env.bot.example .env.bot   (y completar WEB_URL y BOT_TOKEN)
+#   docker compose -f docker-compose.bot.yml up -d --build
+#   docker compose -f docker-compose.bot.yml logs -f
+services:
+  bot:
+    build: .
+    image: licitai-bot
+    restart: unless-stopped
+    env_file: .env.bot
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - bot-datos:/data        # copia de trabajo y caché de adjuntos (no se pierde al actualizar)
+    shm_size: 1gb              # Chromium usa /dev/shm; el valor por defecto de Docker (64 MB) lo hace caerse
+
+volumes:
+  bot-datos:

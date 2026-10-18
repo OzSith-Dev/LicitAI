@@ -37,6 +37,8 @@ Las licitaciones ya procesadas no se vuelven a descargar (salvo que actives *Rep
 
 Para ejecutarlo desde cron sin la web: `npm run bot`.
 
+Para correr el bot en otra máquina (por ejemplo, en Docker en un servidor en Chile) y dejar la web en cualquier parte, ver [BOT-REMOTO.md](BOT-REMOTO.md).
+
 ## Conectar Google Drive
 
 1. En [Google Cloud Console](https://console.cloud.google.com/) crea un proyecto y habilita **Google Drive API**.

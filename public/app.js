@@ -48,6 +48,14 @@ function cierreInfo(iso) {
   const d = Math.floor(dias);
   return { txt: `${d} día${d === 1 ? '' : 's'} para el cierre`, corto: `${d} día${d === 1 ? '' : 's'}`, cls: d <= 3 ? 'danger' : d <= 7 ? 'warn' : 'ok', dias };
 }
+// Columna Publicación: fecha corta y hace cuánto se publicó
+function pubInfo(iso) {
+  if (!iso) return '<span class="muted">—</span>';
+  const d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso);
+  const dias = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  const hace = dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días`;
+  return `<b title="${esc(fmtFecha(iso))}">${esc(fmtCorta(iso.slice(0, 10)))}</b><small>${hace}</small>`;
+}
 // Fecha corta para la lista: "26 oct 15:01" (con año solo si no es el actual)
 const fmtCorta = iso => {
   if (!iso) return '—';
@@ -576,6 +584,7 @@ function fila(l) {
         <div class="l2"><span class="org">${esc(l.organismo || l.responsable || '')}</span>${l.keywords.map(k => `<span class="tag">${esc(k)}</span>`).join('')}</div>
       </div>
       <div class="col-ppto" ${l.presupuesto_valor != null ? 'data-act="ver-ppto" title="Ver de dónde se obtuvo el presupuesto"' : ''}>${pptoResumen(l)}</div>
+      <div class="col-pub">${pubInfo(l.fecha_publicacion)}</div>
       <div class="col-cierre"><span class="pill ${c.cls}" title="${esc(c.txt)}">${ICO_RELOJ_P}${esc(c.corto)}</span><small title="${esc(fmtFecha(l.fecha_cierre))}">${esc(fmtCorta(l.fecha_cierre))}</small></div>
       <div class="col-estado"><span class="pill ${pCls}" title="${esc(l.error || pTxt)}"><svg viewBox="0 0 20 20" aria-hidden="true">${ICO_PROCESO[pCls] ?? ''}</svg>${esc(pTxt)}</span>
         <small class="docs-prog" title="${conDocs} de ${l.documentos.length} documentos descargados"><span class="prog ${l.documentos.length && conDocs === l.documentos.length ? 'lleno' : ''}"><i style="width:${l.documentos.length ? Math.round(conDocs / l.documentos.length * 100) : 0}%"></i></span>${conDocs}/${l.documentos.length} docs</small></div>

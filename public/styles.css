@@ -333,7 +333,7 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
 .empty { text-align: center; color: var(--muted); padding: 40px 16px; }
 
 /* ---------- Lista compacta de licitaciones ---------- */
-:root { --cols-fila: 24px 26px minmax(0, 1fr) 230px 120px 140px 34px; }   /* columnas de la lista (también las usa el detalle) */
+:root { --cols-fila: 24px 26px minmax(0, 1fr) 200px 108px 120px 140px 34px; }   /* columnas de la lista (también las usa el detalle) */
 .lista-head, .fila-main {
   display: grid;
   grid-template-columns: var(--cols-fila);
@@ -351,6 +351,7 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
   all: unset; cursor: pointer; justify-self: start; display: inline-flex; align-items: center; gap: 5px;
   padding: 4px 8px; margin-left: -8px; border-radius: 6px; transition: background .15s, color .15s;
 }
+.lista-head .h-lbl { justify-self: start; display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; }
 .lista-head button.num { justify-self: end; margin: 0 -8px 0 0; }
 .lista-head button:hover { color: var(--text); background: var(--surface-2); }
 .lista-head button.activo { color: var(--accent); background: var(--accent-soft); }
@@ -386,6 +387,10 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
 .ppto-val { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ppto-src > * { flex-shrink: 0; }
 .ppto-src { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px 4px; align-items: center; margin-top: 2px; font-size: .7rem; color: var(--muted); white-space: nowrap; }
+.col-pub { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; justify-self: center; font-variant-numeric: tabular-nums; }
+.col-pub b { font-size: .84rem; font-weight: 650; white-space: nowrap; }
+.col-pub small { color: var(--muted); font-size: .72rem; white-space: nowrap; }
+.lista-head button[data-orden="publicacion"] { justify-self: center; margin-left: 0; }
 .col-cierre, .col-estado { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .col-cierre small, .col-estado small { color: var(--muted); font-size: .72rem; white-space: nowrap; padding-left: 2px; }
 /* Píldoras de igual ancho en Cierre y Estado, para que la información quede alineada */
@@ -526,7 +531,7 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
 /* ---------- Pantallas medianas ---------- */
 @media (max-width: 1080px) {
   .lista-head, .fila-main { grid-template-columns: 24px 26px minmax(0, 1fr) 210px 112px 34px; }
-  .col-estado, .lista-head button[data-orden="docs"] { display: none; }
+  .col-estado, .lista-head button[data-orden="docs"], .col-pub, .lista-head button[data-orden="publicacion"] { display: none; }
   .run-pill { max-width: 240px; }
   .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -791,7 +796,7 @@ label small.hint { margin-top: 3px; }
 
 /* Pantallas anchas: columnas de la lista más holgadas */
 @media (min-width: 1700px) {
-  :root { --cols-fila: 24px 26px minmax(0, 1fr) 270px 140px 170px 34px; }
+  :root { --cols-fila: 24px 26px minmax(0, 1fr) 210px 124px 140px 170px 34px; }
 }
 
 /* ---------- Marco del proyecto (descripción y fechas) ---------- */
@@ -1274,7 +1279,7 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
   .fila.open .col-ppto[data-act] {
     --borde-ficha: color-mix(in srgb, var(--rel) 55%, var(--border));
     align-self: stretch; display: flex; flex-direction: column; justify-content: center;
-    margin: -3px 0 -12px; padding: 3px 10px 15px; position: relative; z-index: 2;
+    margin: -3px 0 -12px; padding: 3px 6px 15px; position: relative; z-index: 2;
     background: var(--rel-soft); border: 1px solid var(--borde-ficha); border-bottom: 0; border-radius: 10px 10px 0 0; box-shadow: none;
   }
   .fila.open .col-ppto[data-act]::after { content: none; }

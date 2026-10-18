@@ -6,7 +6,7 @@ import {
   DOWNLOADS_DIR, db, getSettings, setSetting, getKeywords, listLicitaciones, setPresupuesto, getLicitacion, actualizarLicitacion,
   listDiccionario, agregarFrase, eliminarFrase, normalizarFrase, idsLicitaciones, getDocumentoPorId, getDocumentoPorRuta,
   listPapelera, eliminarLicitaciones, restaurarLicitaciones, gestionarVencidas, listOrganizaciones,
-  listBusquedas, eliminarBusqueda, sincronizarBusquedas, enviarAPapelera, listEjecuciones, logEjecucion,
+  listBusquedas, eliminarBusqueda, sincronizarBusquedas, COLORES_BUSQUEDA, enviarAPapelera, listEjecuciones, logEjecucion,
 } from './db.js';
 import { conOrg, orgId } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
@@ -376,6 +376,7 @@ app.get('/api/config', (req, res) => {
   const s = getSettings();
   res.json({
     keywords: getKeywords(),
+    coloresBusqueda: COLORES_BUSQUEDA,   // para pintar cada palabra con el color que tendrá su pestaña
     maxPorKeyword: Number(s.maxPorKeyword),
     reprocesar: s.reprocesar === 'true',
     autoBorrarVencidas: s.autoBorrarVencidas === 'true',

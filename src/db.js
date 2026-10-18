@@ -495,7 +495,7 @@ export function gestionarVencidas() {
 }
 
 /* ---------- Búsquedas (pestañas por palabra clave) ---------- */
-const COLORES_BUSQUEDA = ['#e5484d', '#3b82f6', '#22a06b', '#8b5cf6', '#f59e0b', '#0ea5a4', '#ec4899', '#64748b', '#f97316', '#6366f1'];
+export const COLORES_BUSQUEDA = ['#e5484d', '#3b82f6', '#22a06b', '#8b5cf6', '#f59e0b', '#0ea5a4', '#ec4899', '#64748b', '#f97316', '#6366f1'];
 const conKeyword = "('|' || COALESCE(keywords, '') || '|') LIKE '%|' || ? || '|%'";
 
 /** Crea las búsquedas que falten: las palabras configuradas y las que ya tienen licitaciones. */

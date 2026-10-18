@@ -732,6 +732,11 @@ tr.es-fuente td:first-child { box-shadow: inset 3px 0 0 var(--rel); color: var(-
 .chips-input .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 9px; font-size: .82rem; animation: chipEntra .2s ease-out; }
 .chips-input .chip svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .chips-input .chip button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border-radius: 50%; font-size: .9rem; line-height: 1; }
+/* Cada palabra con el color de su pestaña en Licitaciones */
+.chips-input .chip[style*="--kc"] {
+  background: color-mix(in srgb, var(--kc) 14%, var(--surface)); border-color: color-mix(in srgb, var(--kc) 45%, transparent);
+  color: color-mix(in srgb, var(--kc) 75%, var(--text));
+}
 .chips-input .chip button:hover { background: var(--danger); color: #fff; opacity: 1; }
 @keyframes chipEntra { from { transform: scale(.8); opacity: 0; } }
 .chips-input input { min-width: 160px; }

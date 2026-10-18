@@ -236,6 +236,7 @@ async function loadBusquedas() {
   try { busquedas = await api('/api/busquedas'); } catch { /* se mantiene la lista anterior */ }
   if (tabActiva && !busquedas.some(b => b.keyword === tabActiva)) elegirTab('', false);
   renderTabs();
+  if (keywords.length) renderKeywords();   // los colores de las palabras dependen de las pestañas
 }
 function elegirTab(kw, render = true) {
   tabActiva = kw;
@@ -908,6 +909,7 @@ $('#btn-stop').addEventListener('click', () => api('/api/run/stop', { method: 'P
 
 /* ---------- Configuración ---------- */
 let keywords = [];
+let coloresBusqueda = [];
 let busquedaSinGuardar = false;   // cambios en palabras clave o alcance aún no guardados
 
 // Aviso breve: en la zona de mensajes de la vista o, si la vista no tiene, como aviso flotante
@@ -920,9 +922,18 @@ function flash(msg, err = false) {
   clearTimeout(flash.t); flash.t = setTimeout(() => { f.hidden = true; }, 6000);
 }
 
+// Color de cada palabra = color de su pestaña en Licitaciones. Si aún no tiene pestaña, el que le asignará
+// el servidor al guardarla (siguiente de la paleta, en el orden en que se agregaron)
+function colorKeyword(k) {
+  const b = busquedas.find(x => x.keyword === k);
+  if (b) return b.color || '#64748b';
+  if (!coloresBusqueda.length) return '';
+  const nuevas = keywords.filter(x => !busquedas.some(b => b.keyword === x));
+  return coloresBusqueda[(busquedas.length + nuevas.indexOf(k)) % coloresBusqueda.length];
+}
 function renderKeywords() {
-  $('#kw-chips').innerHTML = keywords.map((k, i) =>
-    `<span class="chip"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg>${esc(k)}<button type="button" data-i="${i}" aria-label="Quitar ${esc(k)}" title="Quitar">×</button></span>`).join('');
+  $('#kw-chips').innerHTML = keywords.map((k, i) => [k, i, colorKeyword(k)]).map(([k, i, c]) =>
+    `<span class="chip"${c ? ` style="--kc:${esc(c)}"` : ''}><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg>${esc(k)}<button type="button" data-i="${i}" aria-label="Quitar ${esc(k)}" title="Quitar">×</button></span>`).join('');
   $('#kw-count').textContent = keywords.length ? `${keywords.length}` : '';
 }
 function agregarKeyword() {
@@ -948,6 +959,7 @@ $('#kw-input').addEventListener('keydown', e => {
 async function loadConfig() {
   const c = await api('/api/config');
   keywords = c.keywords;
+  coloresBusqueda = c.coloresBusqueda || [];
   busquedaSinGuardar = false;
   renderKeywords();
   $('#c-max').value = c.maxPorKeyword;
@@ -1021,6 +1033,7 @@ async function guardarBusqueda() {
 $('#btn-save-bot').addEventListener('click', async () => {
   await guardarBusqueda();
   flash('Configuración de búsqueda guardada.');
+  await loadBusquedas();   // las palabras nuevas ya tienen pestaña (y color definitivo)
   loadConfig();
 });
 

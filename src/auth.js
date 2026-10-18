@@ -1,5 +1,6 @@
 // Acceso con usuario y contraseña. Contraseñas con scrypt (sal por usuario); sesiones con un token
 // aleatorio en una cookie HttpOnly. Si aún no hay usuarios, la pantalla de acceso crea el administrador.
+import { APP_NOMBRE } from './marca.js';
 import crypto from 'node:crypto';
 import { db } from './db.js';
 import { conOrg, orgId } from './contexto.js';
@@ -136,7 +137,7 @@ export function iniciarSesion(usuario, clave, recordar) {
   }
   const org = db.prepare('SELECT plan_estado FROM organizaciones WHERE id = ?').get(u.org_id);
   if (!u.es_propietario && ['suspendida', 'cancelada'].includes(org?.plan_estado)) {
-    throw new Error('La cuenta de tu empresa está suspendida. Contacta a soporte de LicitAI.');
+    throw new Error(`La cuenta de tu empresa está suspendida. Contacta a soporte de ${APP_NOMBRE}.`);
   }
   const token = crypto.randomBytes(32).toString('hex');
   const dur = recordar ? 30 * DIA : DIA;

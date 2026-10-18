@@ -153,7 +153,7 @@ async function prepararEnlace(token) {
   esInvitacion = tipo === 'invitar';
   if (esInvitacion) {
     $('#n-titulo').textContent = 'Crea tu contraseña';
-    $('#n-hint').textContent = 'Te invitaron a LicitAI. Elige una contraseña de al menos 8 caracteres para activar tu cuenta.';
+    $('#n-hint').textContent = `Te invitaron a ${document.querySelector('meta[name=app-nombre]').content}. Elige una contraseña de al menos 8 caracteres para activar tu cuenta.`;
     $('#f-restablecer .login-btn span').textContent = 'Activar mi cuenta';
   }
 }

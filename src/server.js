@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { APP_NOMBRE, paginaConMarca } from './marca.js';
 import { execFile } from 'node:child_process';
 import express from 'express';
 import {
@@ -133,7 +134,7 @@ app.post('/api/auth/restablecer', wrapAuth((req, res) => {
   res.json({ ok: true });
 }));
 app.use(exigirSesion);
-app.get('/login', (req, res) => res.sendFile(path.resolve('public/login.html')));
+app.get('/login', (req, res) => res.type('html').send(paginaConMarca('login.html')));
 app.post('/api/auth/logout', (req, res) => { cerrarSesion(req, res); res.json({ ok: true }); });
 app.get('/api/auth/yo', (req, res) => res.json(req.usuario));
 app.post('/api/auth/clave', wrapAuth((req, res) => {
@@ -236,6 +237,7 @@ app.patch('/api/empresas/:id', soloPropietario, wrapAuth((req, res) => {
 
 // Marca de una copia por cliente: los archivos de marca/ (o MARCA_DIR) reemplazan a los de public/
 // con la misma ruta (img/logo-*.png, marca.css). En el maestro la carpeta no existe.
+app.get(['/', '/index.html'], (req, res) => res.type('html').send(paginaConMarca('index.html')));
 app.use(express.static(path.resolve(process.env.MARCA_DIR || 'marca')));
 app.use(express.static(path.resolve('public')));
 // Copia local de los adjuntos: solo los documentos de la empresa del usuario
@@ -532,5 +534,5 @@ const pruebas = () => revisarPruebas().catch(e => console.error('[pruebas]', e.m
 pruebas();
 setInterval(pruebas, 60 * 60 * 1000);
 
-app.listen(PORT, HOST, () => console.log(`LicitAI en http://localhost:${PORT}`));
+app.listen(PORT, HOST, () => console.log(`${APP_NOMBRE} en http://localhost:${PORT}`));
 if (process.env.WSL_DISTRO_NAME) precalentarExplorador();   // el primer clic en "carpeta" ya no espera a PowerShell

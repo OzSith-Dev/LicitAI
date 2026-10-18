@@ -457,11 +457,20 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
 .ppto-edit input { flex: 1; min-width: 150px; width: auto; padding: 4px 8px; }
 .ppto-edit select { width: auto; padding: 4px 8px; }
 
-.docs { position: relative; flex: 1 1 auto; height: 0; min-height: 240px; overflow: auto; }  /* misma altura que la ficha: las dos llegan al fondo de su columna */
-/* Ficha y Documentos: el título queda fijo arriba mientras se recorre la lista */
-:is(.detalle, .docs) > h4 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 8px 12px 6px; background: var(--surface); border-bottom: 1px solid var(--border); }
-.doc { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--border); }
-.docs > h4 + .doc { border-top: none; }
+/* Ficha y Documentos: mismo marco que la descripción del proyecto, igual altura (llegan al fondo de su columna)
+   y el título fijo arriba; solo la lista de adentro hace scroll */
+.detalle, .docs {
+  position: relative; flex: 1 1 auto; height: 0; min-height: 240px; display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.detalle::before, .docs::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; z-index: 1; background: linear-gradient(var(--teal), var(--brand)); }
+.caja:is(.detalle, .docs) > h4 {
+  flex: none; margin: 0; padding: 12px 14px 8px; border-bottom: 1px solid var(--border);
+  font-size: .68rem; font-weight: 700; letter-spacing: .06em; color: var(--accent);
+}
+.caja-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.doc { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 14px; border-top: 1px solid var(--border); }
+.docs .caja-scroll > .doc:first-child { border-top: none; }
 .ext { font: 700 .62rem var(--mono); text-transform: uppercase; text-align: center; padding: 3px 0; border-radius: 4px; background: var(--info-soft); color: var(--info); }
 .ext.pdf { background: var(--danger-soft); color: var(--danger); }
 .ext.xls, .ext.xlsx { background: var(--ok-soft); color: var(--ok); }
@@ -471,9 +480,8 @@ button.kpi-card:hover { border-color: var(--teal); transform: translateY(-1px); 
 .doc-links { display: flex; gap: 4px; }
 .doc-err { color: var(--danger); font-size: .78rem; margin: 0; }
 
-.detalle { position: relative; flex: 1 1 auto; height: 0; min-height: 240px; overflow: auto; }  /* se estira hasta la altura de la columna derecha */
 .detalle table { width: 100%; border-collapse: collapse; font-size: .8rem; }
-.detalle td { padding: 4px 12px; border-top: 1px solid var(--border); vertical-align: top; }
+.detalle td { padding: 4px 14px; border-top: 1px solid var(--border); vertical-align: top; }
 .detalle td:first-child { color: var(--muted); width: 40%; }
 .detalle tr:first-child td { border-top: none; }
 

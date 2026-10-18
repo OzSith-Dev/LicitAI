@@ -1,4 +1,4 @@
-# Web + bot en el mismo servidor (por ejemplo, una VM de Google Cloud en Santiago), con HTTPS automático.
+# Web + bot en el mismo servidor (por ejemplo, una VM de Oracle Cloud en Santiago), con HTTPS automático.
 #   cp .env.servidor.example .env   (completar DOMINIO, BOT_TOKEN y lo demás)
 #   docker compose up -d --build
 # Ver BOT-REMOTO.md.

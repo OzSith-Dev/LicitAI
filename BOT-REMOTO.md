@@ -42,7 +42,7 @@ Algunos detalles más:
   y los guarda en su volumen. Así puede calcular presupuestos sin volver a descargarlos de Mercado
   Público.
 
-## Opción A: web y bot en una VM de Google Cloud en Santiago (recomendada)
+## Opción A: web y bot en una VM de Oracle Cloud en Santiago (recomendada)
 
 Todo queda en un solo servidor con IP chilena, en tres contenedores:
 
@@ -52,17 +52,32 @@ Todo queda en un solo servidor con IP chilena, en tres contenedores:
 
 El bot habla con la web por la red interna de Docker. Archivo: `docker-compose.yml`.
 
+Sirve cualquier VM Linux en Chile. Aquí se usa Oracle Cloud, que tiene regiones en Santiago
+(`sa-santiago-1`) y Valparaíso, y una capa gratuita con máquinas ARM (Ampere).
+
 ### A1. Crear la VM
 
-En la consola de Google Cloud, entra a **Compute Engine › Instancias de VM › Crear instancia**:
+En cloud.oracle.com, con la región **Chile Central (Santiago)** seleccionada arriba a la derecha, entra a
+**Compute › Instances › Create instance**:
 
-- **Región:** `southamerica-west1` (Santiago). Zona: cualquiera.
-- **Tipo de máquina:** `e2-medium` (2 vCPU, 4 GB). Chromium necesita al menos 2 GB.
-- **Disco de arranque:** Ubuntu 24.04 LTS, 30 GB.
-- **Firewall:** marca «Permitir tráfico HTTP» y «Permitir tráfico HTTPS».
+- **Image:** Canonical Ubuntu 24.04.
+- **Shape:** `VM.Standard.A1.Flex` (Ampere, ARM) con **2 OCPU y 12 GB**. Entra en la capa gratuita.
+  - Si aparece «Out of capacity», prueba otro *availability domain* o inténtalo más tarde.
+  - También sirve una AMD con 4 GB o más, aunque esa es de pago.
+- **Networking:** deja que cree la VCN y la subred pública, con «Assign a public IPv4 address» activado.
+- **Add SSH keys:** «Generate a key pair for me» y **descarga la clave privada**. Es la única forma de
+  entrar.
+- **Boot volume:** 50 GB.
 
-Después, en **Red de VPC › Direcciones IP**, reserva como **estática** la IP externa de la VM, para
-que no cambie al reiniciar.
+**Abrir los puertos 80 y 443**, en dos lugares:
+
+1. **En Oracle:** entra a la instancia › su **Subnet** › **Security List** › **Add Ingress Rules**.
+   Agrega dos reglas con Source CIDR `0.0.0.0/0`, protocolo TCP y puertos de destino `80` y `443`.
+2. **Dentro de la VM:** las imágenes de Oracle traen un firewall propio que bloquea todo excepto SSH.
+   Se abre en A3.
+
+Para que la IP no cambie, en la instancia entra a **Attached VNICs › IPv4 Addresses**, edita la IP
+pública y elige **Reserved public IP**.
 
 ### A2. Dominio
 
@@ -73,9 +88,21 @@ que no cambie al reiniciar.
 
 ### A3. Instalar Docker y bajar el código
 
-Entra por **SSH** (botón en la lista de VMs) y ejecuta:
+Entra por SSH desde tu PC (en WSL), con la clave que descargaste:
 
 ```bash
+chmod 600 ~/clave-oracle.key
+ssh -i ~/clave-oracle.key ubuntu@<IP>
+```
+
+Ya en la VM:
+
+```bash
+# Firewall interno de las imágenes de Oracle: abrir HTTP y HTTPS
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+sudo netfilter-persistent save
+
 curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker $USER && newgrp docker
 ```
@@ -105,7 +132,7 @@ node -e "new (require('node:sqlite').DatabaseSync)('data/app.db').exec(\"VACUUM 
 tar czf datos.tgz respaldo.db -C data adjuntos
 ```
 
-Sube `datos.tgz` a la VM (en la ventana SSH: ⚙ › **Subir archivo**) y en la VM:
+Súbelo a la VM desde el PC con `scp -i ~/clave-oracle.key datos.tgz ubuntu@<IP>:~/` y, en la VM:
 
 ```bash
 cd ~/app && tar xzf ~/datos.tgz -C datos/web && mv datos/web/respaldo.db datos/web/app.db
@@ -130,7 +157,7 @@ Luego **detén la app del PC**, para que no queden dos instalaciones ejecutando 
 
 La dirección de retorno de Drive cambia al dominio nuevo:
 
-1. En Google Cloud, entra a **APIs y servicios › Credenciales ›** el cliente OAuth de la app.
+1. En la consola de **Google Cloud** (donde creaste las credenciales de Drive), entra a **APIs y servicios › Credenciales ›** el cliente OAuth de la app.
 2. En «URI de redireccionamiento autorizados», agrega `https://<DOMINIO>/oauth2callback`.
 3. En la app, ve a Configuración › Google Drive y conéctalo de nuevo.
 

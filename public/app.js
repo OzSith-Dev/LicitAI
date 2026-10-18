@@ -962,6 +962,7 @@ async function loadConfig() {
   coloresBusqueda = c.coloresBusqueda || [];
   busquedaSinGuardar = false;
   renderKeywords();
+  if (!busquedas.length) loadBusquedas();   // al entrar directo a esta vista aún no hay pestañas: sin ellas no se conocen los colores
   $('#c-max').value = c.maxPorKeyword;
   $('#c-intervalo').value = c.intervaloHoras;
   $('#c-reprocesar').checked = c.reprocesar;

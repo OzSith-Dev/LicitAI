@@ -1,11 +1,11 @@
 {
-  "name": "postulador-mercado-publico",
+  "name": "licitai",
   "version": "1.0.0",
-  "description": "Bot + app web que busca licitaciones en Mercado Público, captura su ficha y sube los adjuntos a Google Drive",
+  "description": "LicitAI: bot + app web que busca licitaciones en Mercado Público, captura su ficha y sube los adjuntos a Google Drive",
   "main": "src/server.js",
   "scripts": {
-    "start": "node src/server.js",
-    "bot": "node src/cli.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "bot": "node --env-file-if-exists=.env src/cli.js",
     "setup:chromium": "bash scripts/setup-chromium-libs.sh"
   },
   "license": "UNLICENSED",

@@ -1,4 +1,4 @@
-# Postulador Mercado Público
+# LicitAI
 
 Bot + app web que:
 

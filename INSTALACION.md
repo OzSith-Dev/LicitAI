@@ -1,6 +1,6 @@
 # Instalación en otro equipo
 
-Guía para clonar y poner en marcha el Postulador Mercado Público en un equipo nuevo.
+Guía para clonar y poner en marcha LicitAI en un equipo nuevo.
 
 ## 1. Prerrequisitos
 
@@ -42,8 +42,8 @@ ssh -T git@github.com       # debe responder "Hi <usuario>!"
 ## 2. Clonar e instalar
 
 ```bash
-git clone git@github.com:OzSith-Dev/postulador-mercado-publico.git
-cd postulador-mercado-publico
+git clone git@github.com:OzSith-Dev/LicitAI.git
+cd LicitAI
 npm install
 npm run setup:chromium        # Linux/WSL
 # npx playwright install chromium   # Windows / macOS
@@ -86,12 +86,20 @@ Nota: con el permiso `drive.file`, cada conexión solo ve lo que la app creó co
 | `HEADLESS` | `true` | `false` para ver el navegador mientras el bot trabaja |
 | `ANTHROPIC_API_KEY` | — | API key de Claude (alternativa a ingresarla en Configuración) |
 | `GEMINI_API_KEY` | — | API key de Gemini (alternativa a ingresarla en Configuración) |
+| `EMPRESA_NOMBRE` | `Mi empresa` | Nombre de la primera empresa al crear una base nueva |
 
 Ejemplo: `PORT=8080 HOST=0.0.0.0 npm start`
 
+`npm start` y `npm run bot` también leen un archivo `.env` en la raíz del proyecto (fuera de git), si existe:
+
+```
+PORT=3001
+EMPRESA_NOMBRE=Cruz de Piedra
+```
+
 ## 6. Verificación rápida
 
-1. `npm start` muestra `Postulador Mercado Público en http://localhost:3000`.
+1. `npm start` muestra `LicitAI en http://localhost:3000`.
 2. En **Configuración**, agrega una palabra clave (por ejemplo `computadores`), pon `2` en máximo por palabra y guarda.
 3. Presiona **Ejecutar bot ahora**: el log debe mostrar las licitaciones encontradas, el responsable, la fecha de cierre y los adjuntos descargados.
 

@@ -212,8 +212,8 @@ export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)
 if (!db.prepare('SELECT 1 FROM organizaciones LIMIT 1').get()) {
   const g = Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map(r => [r.key, r.value]));
-  db.prepare("INSERT INTO organizaciones (id, nombre, plan, plan_estado) VALUES (1, 'Mi empresa', ?, ?)")
-    .run(g.plan || 'empresa', g.planEstado || 'activa');
+  db.prepare("INSERT INTO organizaciones (id, nombre, plan, plan_estado) VALUES (1, ?, ?, ?)")
+    .run(process.env.EMPRESA_NOMBRE || 'Mi empresa', g.plan || 'empresa', g.planEstado || 'activa');
   for (const k of AJUSTES_EMPRESA) {
     if (g[k] != null) db.prepare('INSERT OR IGNORE INTO org_settings (org_id, key, value) VALUES (1, ?, ?)').run(k, g[k]);
   }

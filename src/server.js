@@ -529,5 +529,5 @@ const pruebas = () => revisarPruebas().catch(e => console.error('[pruebas]', e.m
 pruebas();
 setInterval(pruebas, 60 * 60 * 1000);
 
-app.listen(PORT, HOST, () => console.log(`Postulador Mercado Público en http://localhost:${PORT}`));
+app.listen(PORT, HOST, () => console.log(`LicitAI en http://localhost:${PORT}`));
 if (process.env.WSL_DISTRO_NAME) precalentarExplorador();   // el primer clic en "carpeta" ya no espera a PowerShell

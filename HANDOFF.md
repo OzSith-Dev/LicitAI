@@ -1,4 +1,4 @@
-# Handoff — Postulador Mercado Público
+# Handoff — LicitAI
 
 Estado del proyecto al **16-10-2026**, para quien continúe el trabajo (persona o agente).
 Instalación y uso: [README.md](README.md) e [INSTALACION.md](INSTALACION.md). Este documento cubre lo que no está en ellos: decisiones, hallazgos sobre el sitio y lo que queda pendiente.
@@ -29,7 +29,7 @@ Bot + app web que:
 Datos locales (`data/`, fuera de git): 60 licitaciones (10 completas, 50 con adjuntos pendientes), 46 documentos descargados y subidos a Drive, 29 con presupuesto (26 desde la ficha, 3 desde documentos).
 Configuración actual: palabra clave `camino`, máximo 60 por palabra, ejecución automática desactivada, Drive en `MercadoPublico/Licitaciones`, sin API key de IA.
 
-Repositorio: `git@github.com:OzSith-Dev/postulador-mercado-publico.git`, rama `main`.
+Repositorio: `git@github.com:OzSith-Dev/LicitAI.git`, rama `main`.
 
 ## 3. Arquitectura
 
@@ -170,4 +170,15 @@ Hasta hacerlo, los correos **no salen** (quedan en el registro interno) y el reg
 6. Abrir el registro público **después de la Fase 4**: mientras la app corra en el equipo local, los enlaces de los correos apuntan a `localhost`.
 
 Falta definir el dominio del servicio.
+
+## Copias por cliente (18-10-2026)
+
+LicitAI es el proyecto **maestro**. Un cliente con instalación propia es un clon de este repositorio con `upstream` apuntando al maestro, y su propio `data/` y `.env` (ambos fuera de git). Toda la personalización va en `.env` o en Configuración, nunca en el código, para que las actualizaciones lleguen sin conflictos.
+
+| Cliente | Carpeta | Puerto |
+|---|---|---|
+| Cruz de Piedra | `~/CruzDePiedra` | 3001 |
+
+Traer las mejoras del maestro a una copia: `git pull upstream main && npm install`, y reiniciar la app.
+Si un cliente necesita algo que no existe, se programa en el maestro (configurable) y después se trae a la copia.
 

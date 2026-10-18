@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { google } from 'googleapis';
 import { getSettings, setSetting } from './db.js';
+import { conOrg, orgIdOpcional } from './contexto.js';
 
 // drive.file: la app solo ve/crea los archivos y carpetas que ella misma crea.
 const SCOPES = ['https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/userinfo.email'];
@@ -17,11 +18,15 @@ function oauthClient(s = getSettings()) {
   if (!s.driveClientId || !s.driveClientSecret) return null;
   const client = new google.auth.OAuth2(s.driveClientId, s.driveClientSecret, s.driveRedirectUri);
   if (s.driveTokens) client.setCredentials(JSON.parse(s.driveTokens));
-  // Persistimos los tokens renovados para no perder el refresh_token.
+  // Persistimos los tokens renovados para no perder el refresh_token (en la empresa dueña de la conexión).
+  const org = orgIdOpcional();
   client.on('tokens', tokens => {
-    const prev = getSettings().driveTokens;
-    const merged = { ...(prev ? JSON.parse(prev) : {}), ...tokens };
-    setSetting('driveTokens', JSON.stringify(merged));
+    if (!org) return;
+    conOrg(org, () => {
+      const prev = getSettings().driveTokens;
+      const merged = { ...(prev ? JSON.parse(prev) : {}), ...tokens };
+      setSetting('driveTokens', JSON.stringify(merged));
+    });
   });
   return client;
 }
@@ -75,7 +80,7 @@ const folderCache = new Map();
 const q = str => str.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 async function ensureFolder(drive, name, parentId) {
-  const key = `${parentId || 'root'}/${name}`;
+  const key = `${orgIdOpcional()}:${parentId || 'root'}/${name}`;   // cada empresa tiene su propio Drive
   if (folderCache.has(key)) return folderCache.get(key);
   const { data } = await drive.files.list({
     q: `name = '${q(name)}' and mimeType = '${FOLDER_MIME}' and '${parentId || 'root'}' in parents and trashed = false`,
@@ -117,4 +122,19 @@ export async function uploadFile(localPath, folderId) {
     fields: 'id, webViewLink',
   });
   return data;
+}
+
+/** Envía carpetas de Drive a la papelera de Drive (con todo su contenido). Devuelve { enviadas, errores }. */
+export async function enviarCarpetasAPapelera(urls) {
+  const drive = driveApi();
+  const r = { enviadas: 0, errores: [] };
+  if (!drive) return r;
+  for (const url of urls) {
+    const id = String(url).match(/\/folders\/([\w-]+)/)?.[1];
+    if (!id) continue;
+    try { await drive.files.update({ fileId: id, requestBody: { trashed: true } }); r.enviadas++; }
+    catch (e) { r.errores.push(e.message); }
+  }
+  folderCache.clear();   // la caché podría apuntar a carpetas que ya están en la papelera
+  return r;
 }

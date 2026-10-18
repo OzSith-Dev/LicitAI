@@ -1,12 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium as chromiumBase } from 'playwright';
+import { addExtra } from 'playwright-extra';
+import StealthPlugin from 'puppeteer-extra-plugin-stealth';
+import UserAgentOverride from 'puppeteer-extra-plugin-stealth/evasions/user-agent-override/index.js';
 import {
-  DOWNLOADS_DIR, db, getKeywords, getSettings, upsertLicitacion, updateFicha,
-  setProceso, upsertDocumento, getDocumento,
+  db, carpetaAdjuntos, getKeywords, getSettings, upsertLicitacion, updateFicha, actualizarLicitacion,
+  setProceso, upsertDocumento, getDocumento, registrarProcesoBusqueda, estaEnPapelera,
 } from './db.js';
+import { orgId } from './contexto.js';
 import { driveEnabled, ensureLicitacionFolder, uploadFile } from './drive.js';
-import { actualizarPresupuesto } from './presupuesto.js';
+import { actualizarPresupuesto, ETIQUETA_CONFIANZA } from './presupuesto.js';
 
 const BASE = 'https://www.mercadopublico.cl';
 const SEARCH_PAGE = `${BASE}/Home/BusquedaLicitacion`;
@@ -17,12 +21,18 @@ const ORDEN_ULTIMAS_PUBLICADAS = '3';
 const POR_PAGINA = 10;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Pausa al azar entre `min` y `max` segundos, como haría una persona; devuelve los segundos esperados.
+async function pausaAleatoria({ min, max }, extraMs = 0) {
+  const segundos = min + Math.random() * (max - min);
+  await sleep(segundos * 1000 + extraMs);
+  return segundos + extraMs / 1000;
+}
 const fmtMonto = r => `${r.moneda === 'CLP' ? '$' : r.moneda + ' '}${r.valor.toLocaleString('es-CL')}`;
 
 async function presupuesto(id, log) {
   try {
     const { resultado, nota } = await actualizarPresupuesto(id, log);
-    if (resultado) log(`   💰 Presupuesto: ${fmtMonto(resultado)} (${resultado.fuente}, confianza ${resultado.confianza})${nota ? ' · ' + nota : ''}`);
+    if (resultado) log(`   💰 Presupuesto: ${fmtMonto(resultado)} (${resultado.fuente}, ${ETIQUETA_CONFIANZA[resultado.confianza] || resultado.confianza})${nota ? ' · ' + nota : ''}`);
     else log(`   💰 Presupuesto no encontrado${nota ? ' · ' + nota : ''}`);
     return Boolean(resultado);
   } catch (e) {
@@ -39,11 +49,21 @@ function toIso(s) {
   return `${m[3]}-${m[2]}-${m[1]}${m[4] ? 'T' + (m[4].length === 5 ? m[4] + ':00' : m[4]) : ''}`;
 }
 
+// Modo sigiloso: oculta las señales de automatización (navigator.webdriver, plugins, WebGL, etc.).
+// El idioma y el User-Agent se fijan con la misma evasión para que el encabezado Accept-Language,
+// navigator.languages y navigator.platform sean coherentes (español de Chile, Windows).
+const stealth = StealthPlugin();
+stealth.enabledEvasions.delete('navigator.languages');
+stealth.enabledEvasions.delete('user-agent-override');
+const chromiumSigiloso = addExtra(chromiumBase);
+chromiumSigiloso.use(stealth);
+chromiumSigiloso.use(UserAgentOverride({ userAgent: USER_AGENT, locale: 'es-CL,es' }));
+
 function launchOptions() {
   const env = { ...process.env };
   const localLibs = path.resolve('.chromium-libs/root/usr/lib/x86_64-linux-gnu');
   if (fs.existsSync(localLibs)) env.LD_LIBRARY_PATH = [localLibs, env.LD_LIBRARY_PATH].filter(Boolean).join(':');
-  return { headless: process.env.HEADLESS !== 'false', env };
+  return { headless: process.env.HEADLESS !== 'false', env, args: ['--disable-blink-features=AutomationControlled'] };
 }
 
 /** Abre el buscador y devuelve el iframe donde vive la búsqueda de licitaciones. */
@@ -174,7 +194,7 @@ async function abrirAdjuntos(context, ficha) {
 }
 
 /** "Ver adjuntos": abre la ventana de anexos y descarga uno a uno con "Ver Anexo". */
-async function descargarAdjuntos(context, ficha, lic, log) {
+async function descargarAdjuntos(context, ficha, lic, log, espera) {
   const popup = await abrirAdjuntos(context, ficha);
   try {
     // ViewAttachment.aspx redirige a ViewAttachmentLC.aspx: esperamos la página final.
@@ -198,7 +218,7 @@ async function descargarAdjuntos(context, ficha, lic, log) {
     });
     log(`   ${filas.length} adjunto(s) encontrados`);
 
-    const dir = path.join(DOWNLOADS_DIR, safeName(lic.id));
+    const dir = path.join(carpetaAdjuntos(), safeName(lic.id));
     fs.mkdirSync(dir, { recursive: true });
     const descargados = [];
     for (const fila of filas) {
@@ -221,9 +241,9 @@ async function descargarAdjuntos(context, ficha, lic, log) {
         log(`   ✗ ${fila.nombre}: ${e.message.split('\n')[0]}`);
         upsertDocumento({ licitacion_id: lic.id, ...fila, error: `Descarga: ${e.message.split('\n')[0]}` });
       }
-      // Pausa proporcional al tamaño para no gatillar el bloqueo del sitio (+1 s cada 5 MB, máx. 10 s)
+      // Pausa al azar más un extra proporcional al tamaño (+1 s cada 5 MB, máx. 10 s)
       const kb = Number(String(fila.tamano).replace(/\D/g, '')) || 0;
-      await sleep(1500 + Math.min(10000, kb / 5));
+      await pausaAleatoria(espera, Math.min(10000, kb / 5));
     }
     return descargados;
   } finally {
@@ -254,15 +274,15 @@ async function subirADrive(lic, docs, log) {
 async function sincronizarDrive(log) {
   if (!driveEnabled()) return;
   const docs = db.prepare(`
-    SELECT d.*, l.nombre AS lic_nombre FROM documentos d JOIN licitaciones l ON l.id = d.licitacion_id
-    WHERE d.local_path IS NOT NULL AND d.drive_url IS NULL
-  `).all().filter(d => fs.existsSync(d.local_path));
+    SELECT d.*, l.nombre AS lic_nombre FROM documentos d JOIN licitaciones l ON l.org_id = d.org_id AND l.id = d.licitacion_id
+    WHERE d.org_id = ? AND d.local_path IS NOT NULL AND d.drive_url IS NULL
+  `).all(orgId()).filter(d => fs.existsSync(d.local_path));
   if (docs.length === 0) return;
   log(`Sincronizando ${docs.length} documento(s) pendientes con Drive`);
   const porLic = Map.groupBy(docs, d => d.licitacion_id);
   for (const [id, lista] of porLic) {
     const folderUrl = await subirADrive({ id, nombre: lista[0].lic_nombre }, lista, log);
-    if (folderUrl) db.prepare('UPDATE licitaciones SET drive_folder_url = ? WHERE id = ?').run(folderUrl, id);
+    if (folderUrl) actualizarLicitacion(id, { drive_folder_url: folderUrl });
   }
 }
 
@@ -270,16 +290,21 @@ async function sincronizarDrive(log) {
  * Ejecuta el bot completo. `log(msg)` recibe el progreso; `shouldStop()` permite cancelar.
  * Devuelve un resumen { encontradas, nuevas, procesadas, documentos, errores }.
  */
-export async function runBot({ log = console.log, shouldStop = () => false } = {}) {
+export async function runBot({ log = console.log, shouldStop = () => false, progreso = () => {} } = {}) {
   const keywords = getKeywords();
   if (keywords.length === 0) throw new Error('No hay palabras clave configuradas.');
   const s = getSettings();
   const maxPorKeyword = Math.max(1, Number(s.maxPorKeyword) || 20);
   const reprocesar = s.reprocesar === 'true';
+  const espera = { min: Math.max(0, Number(s.esperaMin) || 0), max: 0 };
+  espera.max = Math.max(espera.min, Number(s.esperaMax) || 0);
   // procesadas = fichas leídas y adjuntos descargados; pendientes = ficha leída pero adjuntos bloqueados
-  const resumen = { encontradas: 0, nuevas: 0, fichas: 0, procesadas: 0, pendientes: 0, documentos: 0, conPresupuesto: 0, errores: 0 };
+  const resumen = { encontradas: 0, nuevas: 0, fichas: 0, procesadas: 0, pendientes: 0, documentos: 0, conPresupuesto: 0, errores: 0, enPapelera: 0 };
+  const omitidas = new Set();   // ids en la papelera: no se vuelven a capturar
 
-  const browser = await chromium.launch(launchOptions());
+  const sigiloso = s.sigiloso !== 'false';
+  const browser = await (sigiloso ? chromiumSigiloso : chromiumBase).launch(launchOptions());
+  if (sigiloso) log('Navegador en modo sigiloso (stealth)');
   try {
     const context = await browser.newContext({ acceptDownloads: true, userAgent: USER_AGENT, locale: 'es-CL' });
     const page = await context.newPage();
@@ -302,6 +327,11 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
           if (!it.id || vistos.has(it.id) || !/publicada/i.test(it.estado)) continue;
           vistos.add(it.id);
           nuevos++;
+          if (estaEnPapelera(it.id)) {
+            if (!omitidas.has(it.id)) log(`⊘ ${it.id} omitida: está en la papelera (restáurala para volver a procesarla)`);
+            omitidas.add(it.id);
+            continue;
+          }
           if (!porId.has(it.id)) porId.set(it.id, it);
           upsertLicitacion({
             ...it, keyword: kw,
@@ -310,20 +340,25 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
         }
         if (r.items.length < POR_PAGINA || nuevos === 0 || pagina * POR_PAGINA >= total) break;
         pagina++;
-        await sleep(600);
+        await pausaAleatoria(espera);
       }
       log(`"${kw}": ${vistos.size} licitaciones publicadas (de ${total} resultados)`);
+      registrarProcesoBusqueda(kw, vistos.size);
     }
     resumen.encontradas = porId.size;
+    resumen.enPapelera = omitidas.size;
+    if (omitidas.size) log(`⊘ ${omitidas.size} resultado(s) omitido(s) porque están en la papelera`);
 
     // 2) Para cada licitación: ficha (popup) + adjuntos + Drive
     let bloqueado = false;
     const procesadasAhora = new Set();
+    let posicion = 0;
     for (const lic of porId.values()) {
+      progreso(++posicion, porId.size, lic.id);
       if (shouldStop()) { log('Ejecución detenida por el usuario.'); break; }
-      const actual = db.prepare('SELECT proceso FROM licitaciones WHERE id = ?').get(lic.id);
+      const actual = db.prepare('SELECT proceso FROM licitaciones WHERE org_id = ? AND id = ?').get(orgId(), lic.id);
       const faltaDrive = driveEnabled() && db.prepare(
-        'SELECT COUNT(*) AS n FROM documentos WHERE licitacion_id = ? AND local_path IS NOT NULL AND drive_url IS NULL').get(lic.id).n > 0;
+        'SELECT COUNT(*) AS n FROM documentos WHERE org_id = ? AND licitacion_id = ? AND local_path IS NOT NULL AND drive_url IS NULL').get(orgId(), lic.id).n > 0;
       if (actual?.proceso === 'completo' && !reprocesar && !faltaDrive) continue;
       if (actual?.proceso === 'pendiente') resumen.nuevas++;
 
@@ -343,12 +378,12 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
           resumen.pendientes++;
         } else {
           let docs = [];
-          if (f.tieneAdjuntos) docs = await descargarAdjuntos(context, ficha, lic, log);
+          if (f.tieneAdjuntos) docs = await descargarAdjuntos(context, ficha, lic, log, espera);
           else log('   Sin adjuntos publicados');
           resumen.documentos += docs.length;
 
           const folderUrl = await subirADrive(lic, docs, log);
-          const conError = db.prepare('SELECT COUNT(*) AS n FROM documentos WHERE licitacion_id = ? AND error IS NOT NULL').get(lic.id).n;
+          const conError = db.prepare('SELECT COUNT(*) AS n FROM documentos WHERE org_id = ? AND licitacion_id = ? AND error IS NOT NULL').get(orgId(), lic.id).n;
           setProceso(lic.id, conError ? 'con_errores' : 'completo', conError ? `${conError} documento(s) con error` : null, folderUrl);
           resumen.procesadas++;
         }
@@ -369,14 +404,14 @@ export async function runBot({ log = console.log, shouldStop = () => false } = {
       }
       if (await presupuesto(lic.id, log)) resumen.conPresupuesto++;
       procesadasAhora.add(lic.id);
-      await sleep(2500);
+      if (!shouldStop()) log(`   ⏳ Pausa de ${(await pausaAleatoria(espera)).toFixed(1)} s antes de la siguiente`);
     }
 
     // Licitaciones ya completas de ejecuciones anteriores que aún no tienen presupuesto calculado
     for (const id of porId.keys()) {
       if (shouldStop() || procesadasAhora.has(id)) continue;
-      const l = db.prepare('SELECT presupuesto_fuente, presupuesto_candidatos FROM licitaciones WHERE id = ?').get(id);
-      if (l && !l.presupuesto_fuente && !l.presupuesto_candidatos) {
+      const l = db.prepare('SELECT presupuesto_fuente, presupuesto_candidatos, presupuesto_confianza FROM licitaciones WHERE org_id = ? AND id = ?').get(orgId(), id);
+      if (l && ((!l.presupuesto_fuente && !l.presupuesto_candidatos) || l.presupuesto_confianza === 'pendiente')) {
         log(`▶ ${id} · calculando presupuesto con documentos ya descargados`);
         await presupuesto(id, log);
       }

@@ -3,93 +3,154 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Postulador Mercado Público</title>
+  <title>LicitAI · Licitaciones de Mercado Público</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" type="image/png" href="img/logo-claro-icono.png">
+  <script>
+    // Tema guardado (claro / oscuro); sin preferencia sigue al sistema. Se aplica antes de pintar.
+    try { const t = localStorage.getItem('tema'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">MP</span>
-      <div>
-        <h1>Postulador Mercado Público</h1>
-        <p class="sub">Licitaciones publicadas según tus palabras clave</p>
+    <a class="brand" href="#licitaciones" aria-label="LicitAI, inicio">
+      <img class="logo logo-claro" src="img/logo-claro.png" alt="LicitAI" width="132" height="35">
+      <img class="logo logo-oscuro" src="img/logo-oscuro.png" alt="LicitAI" width="132" height="35">
+    </a>
+    <nav class="tabs" role="tablist">
+      <a href="#licitaciones" data-tab="licitaciones" class="tab"><svg class="tab-ico" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="2.5" width="14" height="15" rx="2"/><path d="M6.5 7h7M6.5 10h7M6.5 13h4"/></svg><span>Licitaciones</span></a>
+      <a href="#buscador" data-tab="buscador" class="tab"><svg class="tab-ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><span>Buscador</span></a>
+    </nav>
+    <div class="top-right">
+      <a class="run-pill" id="runbar" href="#buscador" title="Estado del bot buscador">
+        <span class="bot" id="run-bot" aria-hidden="true">
+          <svg viewBox="0 0 40 40">
+            <rect class="bot-cuerpo" x="19" y="6" width="2" height="6"/>
+            <circle class="bot-luz" cx="20" cy="5" r="3.2"/>
+            <rect class="bot-cuerpo" x="3.5" y="18" width="5" height="11" rx="2.5"/>
+            <rect class="bot-cuerpo" x="31.5" y="18" width="5" height="11" rx="2.5"/>
+            <ellipse class="bot-cuerpo" cx="20" cy="24" rx="13.5" ry="12.5"/>
+            <rect class="bot-visor" x="10" y="18.5" width="20" height="10.5" rx="5.25"/>
+            <g class="ojos-abiertos"><circle class="bot-cuerpo" cx="15.6" cy="23.75" r="2.4"/><circle class="bot-cuerpo" cx="24.4" cy="23.75" r="2.4"/></g>
+            <g class="ojos-cerrados"><path d="M13.4 24.2q2.2 1.8 4.4 0M22.2 24.2q2.2 1.8 4.4 0"/></g>
+          </svg>
+          <span class="zzz"><i>z</i><i>Z</i><i>z</i></span>
+        </span><span id="run-text">Detenido</span>
+      </a>
+      <a href="#papelera" data-tab="papelera" class="hdr-btn hdr-papelera" title="Papelera" aria-label="Papelera">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12M8.5 9v5.5M11.5 9v5.5"/></svg>
+        <span class="tab-count" id="papelera-count" hidden></span>
+      </a>
+      <button class="icon-btn" id="btn-tema" type="button" title="Cambiar tema" aria-label="Cambiar tema"></button>
+      <!-- Menú de usuario -->
+      <div class="usr">
+        <button type="button" class="usr-btn" id="usr-btn" aria-haspopup="menu" aria-expanded="false" title="Cuenta">
+          <span class="usr-avatar" id="usr-avatar">·</span>
+          <svg class="usr-caret" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
+        </button>
+        <div class="usr-menu" id="usr-menu" role="menu" hidden>
+          <div class="usr-info"><span class="usr-avatar grande" id="usr-avatar2">·</span><div><b id="usr-nombre"></b><small id="usr-usuario"></small><span class="usr-rol" id="usr-rol"></span><small class="usr-org" id="usr-org"></small></div></div>
+          <a href="#config" data-tab="config" role="menuitem" class="usr-item solo-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M4.3 15.7l1.6-1.6M14.1 5.9l1.6-1.6"/></svg>Configuración</a>
+          <a href="#empresas" data-tab="empresas" role="menuitem" class="usr-item solo-propietario"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V5.5L9 3v14M9 17V8l8 2.5V17M2 17h16M5.5 7.5h1M5.5 10.5h1M5.5 13.5h1M12 12h2M12 14.5h2"/></svg>Empresas clientes</a>
+          <button type="button" role="menuitem" class="usr-item" id="usr-clave"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8.5" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>Cambiar contraseña</button>
+          <button type="button" role="menuitem" class="usr-item salir" id="usr-salir"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4H5a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 5 16h3M12 6.5 15.5 10 12 13.5M15.5 10H8"/></svg>Cerrar sesión</button>
+        </div>
       </div>
     </div>
-    <nav class="tabs" role="tablist">
-      <a href="#licitaciones" data-tab="licitaciones" class="tab">Licitaciones</a>
-      <a href="#config" data-tab="config" class="tab">Configuración</a>
-      <a href="#ejecuciones" data-tab="ejecuciones" class="tab">Ejecuciones</a>
-    </nav>
   </header>
-
-  <!-- Barra de ejecución del bot, visible en todas las vistas -->
-  <section class="runbar" id="runbar">
-    <div class="runbar-info">
-      <span class="dot" id="run-dot"></span>
-      <span id="run-text">Bot detenido</span>
-    </div>
-    <div class="runbar-actions">
-      <button class="btn ghost" id="btn-log" type="button">Ver log</button>
-      <button class="btn danger" id="btn-stop" type="button" hidden>Detener</button>
-      <button class="btn primary" id="btn-run" type="button">Ejecutar bot ahora</button>
-    </div>
-  </section>
-  <pre class="livelog" id="livelog" hidden></pre>
 
   <main>
     <!-- LICITACIONES -->
     <section id="view-licitaciones" class="view">
-      <div class="stats" id="stats"></div>
+      <div class="aviso-papelera" id="aviso-papelera" hidden>
+        <span id="aviso-papelera-texto"></span>
+        <a class="btn sm" href="#papelera">Revisar papelera</a>
+      </div>
 
+      <!-- Una pestaña por búsqueda (palabra clave); se conservan como historial -->
+      <nav class="busq-tabs" id="busq-tabs" aria-label="Búsquedas por palabra clave"></nav>
+
+      <!-- Contenido de la pestaña activa, enmarcado como una carpeta del color de la pestaña -->
+      <div class="tab-panel" id="tab-panel">
       <div class="toolbar">
-        <input type="search" id="f-texto" placeholder="Buscar por ID, nombre, organismo, responsable o documento…">
-        <select id="f-keyword"><option value="">Todas las palabras clave</option></select>
-        <select id="f-cierre">
-          <option value="vigentes">Solo vigentes</option>
-          <option value="7">Cierran en ≤ 7 días</option>
-          <option value="3">Cierran en ≤ 3 días</option>
+        <div class="search">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+          <input type="search" id="f-texto" placeholder="Buscar ID, nombre, organismo, responsable, documento…" autocomplete="off">
+          <kbd>/</kbd>
+        </div>
+        <select id="f-cierre" aria-label="Cierre">
+          <option value="vigentes">Vigentes</option>
+          <option value="7">Cierran ≤ 7 días</option>
+          <option value="3">Cierran ≤ 3 días</option>
           <option value="">Todas</option>
         </select>
-        <select id="f-orden">
+        <select id="f-orden" aria-label="Ordenar">
           <option value="publicacion">Últimas publicadas</option>
           <option value="cierre">Próximas a cerrar</option>
           <option value="presupuesto">Mayor presupuesto</option>
           <option value="docs">Más documentos</option>
         </select>
-        <label class="check"><input type="checkbox" id="f-fav"> Favoritas</label>
+        <label class="toggle"><input type="checkbox" id="f-fav"><span>★ Favoritas</span></label>
       </div>
 
+      <div class="kpis" id="stats"></div>
+
+      <div class="lista-head" id="lista-head">
+        <span></span><span class="h-star" title="Favoritas"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2.6 2.3 4.7 5.1.7-3.7 3.6.9 5.1L10 14.3l-4.6 2.4.9-5.1L2.6 8l5.1-.7z"/></svg></span>
+        <button type="button" data-orden="publicacion" title="Ordenar por publicación"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="2.5" width="12" height="15" rx="2"/><path d="M7 7h6M7 10h6M7 13h4"/></svg><span>Licitación</span><i class="orden"></i></button>
+        <button type="button" data-orden="presupuesto" class="num" title="Ordenar por presupuesto"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="5" width="15" height="10" rx="2"/><circle cx="10" cy="10" r="2.2"/></svg><span>Presupuesto</span><i class="orden"></i></button>
+        <button type="button" data-orden="cierre" title="Ordenar por cierre"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.6 1.6"/></svg><span>Cierre</span><i class="orden"></i></button>
+        <button type="button" data-orden="docs" title="Ordenar por documentos"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h6.5L15 6v11.5H5z"/><path d="M11.5 2.5V6H15"/></svg><span>Estado · docs</span><i class="orden"></i></button>
+        <span></span>
+      </div>
       <div id="lista" class="lista"></div>
+      <div class="mas" id="mas" hidden><button class="btn sm" id="btn-mas" type="button">Mostrar más</button></div>
+      </div>
     </section>
 
     <!-- CONFIGURACIÓN -->
     <section id="view-config" class="view" hidden>
-      <div class="flash" id="flash" hidden></div>
+      <div class="flash" hidden></div>
+
+      <!-- Administración de usuarios (solo administradores) -->
+      <div class="panel solo-admin" id="panel-usuarios">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7.5" cy="7" r="3"/><path d="M2 16.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="14" cy="6.5" r="2.4"/><path d="M14.5 11.2c1.9.2 3.2 1.5 3.6 3.8"/></svg></span>
+          <div><h2>Usuarios</h2><p class="hint" id="usr-resumen"></p></div>
+          <button class="accion solido" style="--c:var(--primary)" id="btn-usr-nuevo" type="button"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg><span>Nuevo usuario</span></button>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="tabla-usuarios">
+            <thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Plan y suscripción -->
+      <div class="panel solo-admin" id="panel-plan">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="M2.5 8h15M5.5 12h3"/></svg></span>
+          <div><h2>Plan y suscripción</h2><p class="hint">Límites del plan contratado y su uso actual.</p></div>
+        </div>
+        <div id="plan-actual"></div>
+        <div class="planes" id="planes"></div>
+      </div>
 
       <div class="panel">
-        <h2>Palabras clave</h2>
-        <p class="hint">El bot busca cada palabra en Mercado Público con estado <b>Publicada</b> y orden <b>Últimas publicadas</b>.</p>
-        <div class="chips-input" id="kw-box">
-          <div id="kw-chips" class="chips"></div>
-          <input id="kw-input" placeholder="Escribe una palabra y presiona Enter">
-        </div>
-        <div class="grid3">
-          <label>Máx. licitaciones por palabra
-            <input type="number" id="c-max" min="1" max="200">
-          </label>
-          <label>Ejecución automática cada (horas, 0 = manual)
-            <input type="number" id="c-intervalo" min="0" step="1">
-          </label>
-          <label class="check inline"><input type="checkbox" id="c-reprocesar"> Reprocesar licitaciones ya descargadas</label>
-        </div>
-        <div class="actions"><button class="btn primary" id="btn-save-bot" type="button">Guardar búsqueda</button></div>
+        <h2>Licitaciones vencidas</h2>
+        <p class="hint">Cuando una licitación pasa su fecha de cierre, sale del listado y queda en la <a href="#papelera">Papelera</a>, donde apruebas su borrado o la restauras.</p>
+        <label class="check"><input type="checkbox" id="c-auto-borrar"> Borrar automáticamente las vencidas que no marqué con ★</label>
+        <p class="hint">Las marcadas con ★ (favoritas) nunca se borran solas: quedan en la papelera hasta que decidas. El borrado elimina la licitación de la app y su copia local de los adjuntos; los archivos en Google Drive se conservan.</p>
+        <div class="actions"><button class="btn" id="btn-save-vencidas" type="button">Guardar</button></div>
       </div>
 
       <div class="panel">
         <h2>Google Drive</h2>
         <div id="drive-status" class="drive-status"></div>
 
-        <details class="howto">
+        <details class="howto solo-propietario">
           <summary>¿Cómo obtengo el Client ID y Client Secret?</summary>
           <ol>
             <li>Entra a <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a> y crea (o elige) un proyecto.</li>
@@ -101,7 +162,7 @@
           </ol>
         </details>
 
-        <div class="grid2">
+        <div class="grid2 solo-propietario">
           <label>Client ID
             <input id="c-client-id" autocomplete="off" placeholder="xxxxx.apps.googleusercontent.com">
           </label>
@@ -114,7 +175,7 @@
           <span class="hint">Se crea si no existe. Dentro, el bot crea una subcarpeta por licitación: <code>ID - Nombre</code>.</span>
         </label>
         <div class="actions">
-          <button class="btn" id="btn-save-drive" type="button">Guardar credenciales</button>
+          <button class="btn" id="btn-save-drive" type="button">Guardar</button>
           <button class="btn primary" id="btn-connect" type="button">Conectar con Google</button>
           <button class="btn danger ghost" id="btn-disconnect" type="button">Desconectar</button>
         </div>
@@ -122,15 +183,15 @@
 
       <div class="panel">
         <h2>Presupuesto disponible</h2>
-        <p class="hint">El bot busca el presupuesto en este orden: <b>1)</b> la ficha de Mercado Público (“Monto Total Estimado”, “Presupuesto”); <b>2)</b> el texto de los adjuntos descargados (PDF, Word y ZIP), puntuando cada monto según las frases que lo rodean; <b>3)</b> una IA (Claude o Gemini), solo si lo anterior no es concluyente o los PDF son escaneados. Siempre puedes corregir el valor a mano desde el detalle de cada licitación.</p>
+        <p class="hint">El monto que vale es el de los <b>documentos</b> de la licitación. El bot lo busca en este orden: <b>1)</b> el texto de los adjuntos descargados (PDF, Word y ZIP), puntuando cada monto según las frases que lo rodean y el diccionario; <b>2)</b> si no es concluyente, una IA (Claude o Gemini) revisa los documentos; <b>3)</b> solo si ninguno lo encuentra, se usa el monto de la ficha de Mercado Público, marcado como <b>Poco Confiable</b>. Grados: <b>Muy Confiable</b>, <b>Confiable</b> y <b>Poco Confiable</b>. Siempre puedes corregir el valor a mano desde el detalle de cada licitación.</p>
         <div id="ia-status" class="drive-status"></div>
-        <label>Proveedor de IA
+        <label class="solo-propietario">Proveedor de IA
           <select id="c-ia-proveedor">
             <option value="claude">Claude (Anthropic)</option>
             <option value="gemini">Gemini (Google)</option>
           </select>
         </label>
-        <div class="grid2" data-proveedor="claude">
+        <div class="grid2 solo-propietario" data-proveedor="claude">
           <label>API key de Anthropic
             <input id="c-ia-key" type="password" autocomplete="off">
             <span class="hint">Se crea en <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. Se paga por uso, aparte de tu cuenta de claude.ai.</span>
@@ -139,7 +200,7 @@
             <input id="c-ia-modelo" placeholder="claude-opus-5-5">
           </label>
         </div>
-        <div class="grid2" data-proveedor="gemini">
+        <div class="grid2 solo-propietario" data-proveedor="gemini">
           <label>API key de Gemini
             <input id="c-gemini-key" type="password" autocomplete="off">
             <span class="hint">Se crea en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> con tu cuenta de Google. Tiene nivel gratuito (con límites; en ese nivel Google puede usar los datos para mejorar sus productos).</span>
@@ -149,30 +210,282 @@
           </label>
         </div>
         <div class="actions">
-          <button class="btn" id="btn-save-ia" type="button">Guardar</button>
-          <button class="btn" id="btn-ia-probar" type="button">Probar conexión</button>
-          <button class="btn danger ghost" id="btn-ia-borrar" type="button">Borrar API key</button>
+          <button class="btn solo-propietario" id="btn-save-ia" type="button">Guardar</button>
+          <button class="btn solo-propietario" id="btn-ia-probar" type="button">Probar conexión</button>
+          <button class="btn danger ghost solo-propietario" id="btn-ia-borrar" type="button">Borrar API key</button>
           <span class="spacer"></span>
           <button class="btn primary" id="btn-recalc-todos" type="button">Recalcular presupuestos de todas</button>
         </div>
         <p class="hint" id="recalc-status"></p>
       </div>
-    </section>
 
-    <!-- EJECUCIONES -->
-    <section id="view-ejecuciones" class="view" hidden>
-      <div class="panel">
-        <h2>Historial de ejecuciones</h2>
+      <div class="panel solo-propietario">
+        <h2>Diccionario de presupuesto</h2>
+        <p class="hint">Frases que en los documentos aparecen justo antes del presupuesto (p. ej. “monto disponible para esta contratación”). Cuando el bot no logra decidir el monto y la IA lo encuentra, la frase que usó el documento se agrega aquí sola; en las siguientes licitaciones el bot la reconoce sin volver a consultar a la IA. No importan las mayúsculas ni las tildes. Ya vienen incluidas las frases habituales (“presupuesto disponible”, “monto estimado”, “valor referencial”, etc.).</p>
+        <form class="dic-form" id="dic-form">
+          <input id="dic-texto" autocomplete="off" placeholder="Nueva frase, p. ej. recursos comprometidos para la ejecución">
+          <button class="btn primary" type="submit">Agregar</button>
+        </form>
         <div class="table-wrap">
-          <table class="table" id="tabla-ejecuciones">
-            <thead><tr><th>#</th><th>Inicio</th><th>Fin</th><th>Estado</th><th>Resultado</th><th></th></tr></thead>
+          <table class="table" id="tabla-dic">
+            <thead><tr><th>Frase</th><th>Origen</th><th>Aprendida en</th><th>Usos</th><th>Agregada</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
-        <pre class="livelog" id="hist-log" hidden></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAPELERA -->
+    <section id="view-papelera" class="view" hidden>
+      <div class="flash" hidden></div>
+      <div class="panel">
+        <div class="bus-head">
+          <span class="bus-ico pap-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12M8.5 9v5.5M11.5 9v5.5"/></svg></span>
+          <div><h2>Papelera <span class="pap-total" id="pap-total">0</span></h2>
+            <p class="hint">Licitaciones vencidas y las que quitaste del listado.</p></div>
+        </div>
+        <div class="pap-barra">
+          <span class="hint" id="pap-seleccion"></span>
+          <div class="actions tight pap-masivas">
+            <button class="accion" style="--c:#0b8f88" id="btn-pap-restaurar" type="button" disabled><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 0 1.8-4.3M4 3.5v3.2h3.2"/></svg><span>Restaurar</span><em>0</em></button>
+            <button class="accion" style="--c:#d64035" id="btn-pap-eliminar" type="button" disabled><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12"/></svg><span>Eliminar definitivamente</span><em>0</em></button>
+            <button class="accion solido" style="--c:#d64035" id="btn-pap-vaciar" type="button"><span>Vaciar papelera</span><em>0</em></button>
+          </div>
+        </div>
+        <p class="hint" id="pap-hint"></p>
+        <div class="table-wrap">
+          <table class="table" id="tabla-papelera">
+            <thead><tr><th class="pap-check"><input type="checkbox" id="pap-todas" aria-label="Seleccionar todas"></th><th>Licitación</th><th>Motivo</th><th>Cierre</th><th>Presupuesto</th><th>Docs</th><th>En papelera desde</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- EMPRESAS (solo el propietario del servicio) -->
+    <section id="view-empresas" class="view" hidden>
+      <div class="flash" hidden></div>
+      <div class="panel">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V5.5L9 3v14M9 17V8l8 2.5V17M2 17h16"/></svg></span>
+          <div><h2>Empresas clientes</h2><p class="hint" id="emp-resumen"></p></div>
+          <button class="accion solido" style="--c:var(--primary)" id="btn-emp-nueva" type="button"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg><span>Nueva empresa</span></button>
+        </div>
+        <div class="emp-kpis" id="emp-kpis"></div>
+        <div class="table-wrap">
+          <table class="table" id="tabla-empresas">
+            <thead><tr><th>Empresa</th><th>Plan</th><th>Estado</th><th>Vence</th><th>Usuarios</th><th>Licitaciones</th><th>IA 24 h</th><th>Última actividad</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- BUSCADOR -->
+    <section id="view-buscador" class="view" hidden>
+      <div class="flash" hidden></div>
+
+      <!-- Paneles movibles (arrastrar desde ⋮⋮), con ancho y alto ajustables; la disposición se recuerda -->
+      <div class="bus-layout" id="bus-layout">
+        <!-- Configuración -->
+        <div class="panel bus-panel" data-panel="config">
+          <div class="bus-head">
+            <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg></span>
+            <div>
+              <h2>Configuración de Búsqueda por Palabras Claves</h2>
+              <p class="hint">Busca cada palabra en Mercado Público (estado <b>Publicada</b>, orden <b>Últimas publicadas</b>).</p>
+            </div>
+            <div class="panel-tools">
+              <button type="button" class="pt-btn pt-ancho" title="Ancho completo / media pantalla" aria-label="Cambiar ancho"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M6 7l-3 3 3 3M14 7l3 3-3 3"/></svg></button>
+              <span class="pt-btn pt-grip" title="Arrastra para mover el panel" aria-label="Mover panel"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="5" r="1.3"/><circle cx="13" cy="5" r="1.3"/><circle cx="7" cy="10" r="1.3"/><circle cx="13" cy="10" r="1.3"/><circle cx="7" cy="15" r="1.3"/><circle cx="13" cy="15" r="1.3"/></svg></span>
+            </div>
+          </div>
+
+          <div class="bus-sec">
+            <div class="bus-sec-tit">Palabras clave <span class="kw-count" id="kw-count"></span></div>
+            <div class="chips-input" id="kw-box">
+              <div id="kw-chips" class="chips"></div>
+              <input id="kw-input" placeholder="Escribe una palabra y presiona Enter" autocomplete="off">
+              <button class="accion" style="--c:#0b8f88" id="kw-add" type="button" title="Agregar palabra"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg><span>Agregar</span></button>
+            </div>
+          </div>
+
+          <div class="bus-sec">
+            <div class="bus-sec-tit">Alcance</div>
+            <div class="grid2">
+              <label>Máx. licitaciones por palabra
+                <span class="campo"><input type="number" id="c-max" min="1" max="200"><i>licit.</i></span>
+              </label>
+              <label>Ejecución automática cada
+                <span class="campo"><input type="number" id="c-intervalo" min="0" step="1"><i>horas</i></span>
+                <small class="hint">0 = solo manual</small>
+              </label>
+            </div>
+          </div>
+
+          <div class="bus-sec">
+            <div class="bus-sec-tit">Comportamiento humano</div>
+            <div class="grid2">
+              <label>Pausa mínima entre peticiones
+                <span class="campo"><input type="number" id="c-espera-min" min="0" max="300" step="0.5"><i>seg</i></span>
+              </label>
+              <label>Pausa máxima entre peticiones
+                <span class="campo"><input type="number" id="c-espera-max" min="0" max="600" step="0.5"><i>seg</i></span>
+              </label>
+            </div>
+            <p class="hint">Entre cada página, licitación y descarga el bot espera un tiempo al azar dentro de ese rango, como lo haría una persona.</p>
+            <label class="switch"><input type="checkbox" id="c-sigiloso"><span class="sw-track" aria-hidden="true"></span>
+              <span><b>Modo sigiloso</b><small>Oculta que el navegador está automatizado</small></span></label>
+            <label class="switch"><input type="checkbox" id="c-reprocesar"><span class="sw-track" aria-hidden="true"></span>
+              <span><b>Reprocesar licitaciones ya descargadas</b><small>Vuelve a leer fichas y adjuntos aunque ya estén</small></span></label>
+          </div>
+
+          <div class="actions">
+            <button class="accion grande solido" style="--c:var(--primary)" id="btn-save-bot" type="button"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h9.5L16.5 6.5v10H4z"/><path d="M7 3.5v4h6v-4M7 16.5v-5h6v5"/></svg><span>Guardar búsqueda</span></button>
+          </div>
+        </div>
+
+        <!-- Ejecución -->
+        <div class="panel bus-panel run-panel" id="run-panel" data-panel="run">
+          <div class="bus-head">
+            <span class="bus-ico run-ico" id="run-ico" aria-hidden="true"></span>
+            <div class="run-tit">
+              <h2>Ejecutar Bot Buscador</h2>
+              <p class="run-estado"><span class="dot" id="run-dot2"></span><span id="run-detalle">Bot detenido.</span></p>
+            </div>
+            <div class="panel-tools">
+              <button type="button" class="pt-btn pt-ancho" title="Ancho completo / media pantalla" aria-label="Cambiar ancho"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M6 7l-3 3 3 3M14 7l3 3-3 3"/></svg></button>
+              <span class="pt-btn pt-grip" title="Arrastra para mover el panel" aria-label="Mover panel"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="5" r="1.3"/><circle cx="13" cy="5" r="1.3"/><circle cx="7" cy="10" r="1.3"/><circle cx="13" cy="10" r="1.3"/><circle cx="7" cy="15" r="1.3"/><circle cx="13" cy="15" r="1.3"/></svg></span>
+            </div>
+          </div>
+          <div class="run-prog" id="run-prog" hidden>
+            <div class="rp-barra"><i id="rp-fill"></i></div>
+            <span class="rp-txt" id="rp-txt"></span>
+          </div>
+          <div class="run-acciones">
+            <button class="accion grande solido" style="--c:#00a39b" id="btn-run" type="button"><svg viewBox="0 0 20 20" aria-hidden="true" class="ico-linea"><path d="M6.5 4.5v11l9-5.5z" fill="currentColor"/></svg><span>Ejecutar bot ahora</span></button>
+            <button class="accion grande solido" style="--c:#d64035" id="btn-stop" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true" class="ico-linea"><rect x="5" y="5" width="10" height="10" rx="1.5" fill="currentColor"/></svg><span>Detener</span></button>
+          </div>
+          <div class="ia-cuota" id="ia-cuota" hidden></div>
+          <div class="log-head" id="run-stats-tit" hidden><span>Última ejecución</span></div>
+          <div class="run-stats" id="run-stats"></div>
+          <div class="log-head"><span>Actividad en vivo</span><span class="hint" id="log-lineas"></span></div>
+          <pre class="livelog panel-log" id="livelog">Sin actividad todavía.</pre>
+        </div>
+
+        <div class="panel bus-panel ancho" data-panel="hist">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10l3 2"/></svg></span>
+          <div><h2>Historial de ejecuciones</h2><p class="hint" id="hist-resumen"></p></div>
+          <div class="panel-tools">
+              <button type="button" class="pt-btn pt-ancho" title="Ancho completo / media pantalla" aria-label="Cambiar ancho"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M6 7l-3 3 3 3M14 7l3 3-3 3"/></svg></button>
+              <span class="pt-btn pt-grip" title="Arrastra para mover el panel" aria-label="Mover panel"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="5" r="1.3"/><circle cx="13" cy="5" r="1.3"/><circle cx="7" cy="10" r="1.3"/><circle cx="13" cy="10" r="1.3"/><circle cx="7" cy="15" r="1.3"/><circle cx="13" cy="15" r="1.3"/></svg></span>
+            </div>
+        </div>
+        <div class="table-wrap">
+          <table class="table hist" id="tabla-ejecuciones">
+            <thead><tr><th>#</th><th>Fecha de ejecución</th><th>Duración</th><th>Estado</th><th>Resultado</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </div>
     </section>
   </main>
+
+  <!-- Crear / editar usuario -->
+  <dialog class="dlg" id="dlg-usuario">
+    <form id="f-usuario">
+      <div class="dlg-ico ok" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20.5c.8-4 4-6 8-6s7.2 2 8 6"/></svg></div>
+      <h3 id="u-titulo">Nuevo usuario</h3>
+      <div class="dlg-campos">
+        <label>Nombre<input id="u-nombre" autocomplete="off" required></label>
+        <label>Usuario<input id="u-usuario" autocomplete="off" required placeholder="p. ej. jperez"></label>
+        <label>Correo (opcional)<input id="u-email" type="email" autocomplete="off"></label>
+        <label>Rol
+          <select id="u-rol"><option value="usuario">Usuario · trabaja licitaciones y búsquedas</option><option value="admin">Administrador · además configura y gestiona usuarios</option></select>
+        </label>
+        <p class="hint" id="u-nota">Se generará una contraseña temporal que el usuario deberá cambiar al ingresar.</p>
+        <p class="login-error" id="u-error" hidden></p>
+      </div>
+      <div class="dlg-acciones">
+        <button class="accion grande" style="--c:#64748b" type="button" id="u-cancelar"><span>Cancelar</span></button>
+        <button class="accion grande solido" style="--c:#0b8f88" type="submit" id="u-guardar"><span>Crear usuario</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Crear / editar empresa -->
+  <dialog class="dlg" id="dlg-empresa">
+    <form id="f-empresa">
+      <div class="dlg-ico ok" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V7l7-3v16M11 20V9.5l9 3V20M3 20h18"/></svg></div>
+      <h3 id="e-titulo">Nueva empresa</h3>
+      <div class="dlg-campos">
+        <div class="grid2"><label>Nombre<input id="e-nombre" required></label><label>RUT (opcional)<input id="e-rut" placeholder="76.123.456-7"></label></div>
+        <label>Correo de contacto (opcional)<input id="e-email" type="email"></label>
+        <div class="grid2">
+          <label>Plan<select id="e-plan"></select></label>
+          <label>Estado<select id="e-estado"></select></label>
+        </div>
+        <label>Vence / próxima renovación (opcional)<input id="e-vence" type="date"></label>
+        <fieldset class="e-admin" id="e-admin">
+          <legend>Administrador de la empresa</legend>
+          <div class="grid2"><label>Nombre<input id="e-adm-nombre"></label><label>Usuario<input id="e-adm-usuario" placeholder="p. ej. correo o jperez"></label></div>
+          <label>Correo (opcional)<input id="e-adm-email" type="email"></label>
+          <p class="hint">Se generará una contraseña temporal que deberá cambiar al ingresar.</p>
+        </fieldset>
+        <p class="login-error" id="e-error" hidden></p>
+      </div>
+      <div class="dlg-acciones">
+        <button class="accion grande" style="--c:#64748b" type="button" id="e-cancelar"><span>Cancelar</span></button>
+        <button class="accion grande solido" style="--c:#0b8f88" type="submit" id="e-guardar"><span>Crear empresa</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Contraseña temporal generada -->
+  <dialog class="dlg" id="dlg-temporal">
+    <form method="dialog">
+      <div class="dlg-ico ok" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+      <h3 id="t-titulo">Contraseña temporal</h3>
+      <p class="dlg-msg" id="t-msg"></p>
+      <div class="clave-temporal"><code id="t-clave"></code><button type="button" class="accion" style="--c:#0b8f88" id="t-copiar"><span>Copiar</span></button></div>
+      <p class="hint">Compártela de forma segura. Solo se muestra esta vez; al ingresar se le pedirá cambiarla.</p>
+      <div class="dlg-acciones"><button class="accion grande solido" style="--c:#0b8f88" value="ok"><span>Listo</span></button></div>
+    </form>
+  </dialog>
+
+  <!-- Cambiar contraseña -->
+  <dialog class="dlg" id="dlg-clave">
+    <form id="f-clave">
+      <div class="dlg-ico ok" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+      <h3>Cambiar contraseña</h3>
+      <p class="hint" id="c-obligatoria" hidden>Por seguridad, cambia la contraseña temporal antes de continuar.</p>
+      <div class="dlg-campos">
+        <label>Contraseña actual<input type="password" id="c-actual" autocomplete="current-password" required></label>
+        <label>Nueva contraseña<input type="password" id="c-nueva" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres"></label>
+        <label>Repetir nueva contraseña<input type="password" id="c-nueva2" autocomplete="new-password" minlength="8" required></label>
+        <p class="login-error" id="c-error" hidden></p>
+      </div>
+      <div class="dlg-acciones">
+        <button class="accion grande" style="--c:#64748b" type="button" id="c-cancelar"><span>Cancelar</span></button>
+        <button class="accion grande solido" style="--c:#0b8f88" type="submit"><span>Guardar</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Mensaje emergente de confirmación -->
+  <dialog class="dlg" id="dlg-confirm">
+    <form method="dialog">
+      <div class="dlg-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 2 20.5h20z"/><path d="M12 10v4.5M12 17.5h.01"/></svg></div>
+      <h3 id="dlg-titulo"></h3>
+      <div class="dlg-msg" id="dlg-msg"></div>
+      <div class="dlg-acciones">
+        <button class="accion grande" style="--c:#64748b" value="no" type="submit"><span>Cancelar</span></button>
+        <button class="accion grande solido" style="--c:#d64035" value="si" type="submit" id="dlg-ok"><span>Eliminar</span></button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="app.js"></script>
 </body>

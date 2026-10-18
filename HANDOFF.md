@@ -69,6 +69,8 @@ Todo se verificó contra el sitio real durante el desarrollo.
 - **Decisión tomada: no intentar evadir el reCAPTCHA** (navegadores "stealth", servicios que resuelven captchas, etc.). Es una protección intencional del sitio; evadirla va contra sus condiciones y arriesga un bloqueo más largo.
 - El bot ya lo maneja: lo detecta, sigue leyendo fichas, deja las licitaciones como `pendiente` y las reintenta en la próxima ejecución.
 
+**Cambio de decisión (16-10-2026, a pedido del usuario):** el bot usa ahora modo sigiloso (`playwright-extra` + `puppeteer-extra-plugin-stealth`, `--disable-blink-features=AutomationControlled`), activable desde Configuración, y pausas al azar entre peticiones (por defecto 1–5 s). Las evasiones `navigator.languages` y `user-agent-override` del plugin se reemplazan por una `UserAgentOverride` con el User-Agent del bot y `es-CL`, para que idioma y plataforma sean coherentes. Aún no se prueba si esto evita el 403 de los adjuntos. Se descartaron `curl_cffi` (no ejecuta el JS de reCAPTCHA; Chromium ya tiene huella TLS real) y el proxy Decodo (IPs extranjeras).
+
 **Decisión pendiente del usuario.** Se le propusieron tres opciones y aún no elige:
 1. **Descarga selectiva y lenta (recomendada):** adjuntos solo para licitaciones marcadas con ★ o que pasen un filtro (presupuesto mínimo, palabras clave), con un tope por ejecución y pausas largas.
 2. **Descarga asistida:** botón que abre "Ver adjuntos" en el navegador del usuario (pasa el reCAPTCHA como humano) y una zona para arrastrar los archivos a la app, que luego calcula el presupuesto y los sube a Drive.
@@ -76,11 +78,15 @@ Todo se verificó contra el sitio real durante el desarrollo.
 
 ## 5. Presupuesto disponible
 
+**Regla vigente (17-10-2026, pedida por el usuario):** el monto que vale es el de los **documentos**. Orden: (1) documentos, si hay un ganador claro o una frase del diccionario; (2) si no, la IA revisa los fragmentos o lee el PDF principal; (3) solo si ninguno lo encuentra, la ficha, con confianza **baja**. Si la ficha publica otro monto, queda una nota. Etiquetas en la interfaz: alta = **Muy Confiable**, media = **Confiable**, baja = **Poco Confiable**. Lo que sigue describe cómo era la versión anterior, con la ficha primero.
+
 El presupuesto se nombra de muchas formas, así que se obtiene por capas (`src/presupuesto.js`):
 
 1. **Ficha:** "Monto Total Estimado", "Presupuesto" o el monto del listado. Es la fuente más confiable y está presente en la mayoría de las licitaciones.
 2. **Documentos:** se extrae el texto de PDF (pdfjs-dist), DOCX (mammoth) y ZIP (jszip; los nombres internos vienen en CP850). Se detectan todos los montos ($, millones, UF, UTM) y cada uno se puntúa por su contexto: suman "presupuesto disponible/máximo/oficial", "estimación en base a", "asciende a la suma de"; restan multas, garantías, "por día" y umbrales legales en UTM. Las repeticiones del mismo valor suman.
 3. **IA opcional:** solo cuando la ficha no trae el monto y los documentos no son concluyentes. Recibe los 12 mejores fragmentos, o el PDF completo si es escaneado.
+
+**Diccionario de presupuesto (tabla `diccionario_presupuesto`, mantenedor en Configuración):** cuando la IA elige el monto, también devuelve `frase_clave`: la expresión literal con que el documento lo nombra. Si aparece en la cita, se guarda en el diccionario. En los cálculos siguientes, un monto precedido por una frase del diccionario (en los 140 caracteres previos, sin importar tildes ni mayúsculas) recibe peso 14. Si además supera al segundo candidato por 3 puntos o más, se acepta sin consultar a la IA (`fuente = 'diccionario'`). Eliminar una frase la marca como `descartada` para que la IA no la vuelva a agregar; agregarla a mano la reactiva.
 
 Reglas adicionales:
 - Si la ficha y los documentos discrepan, se guarda una nota y la interfaz la marca con "!". Ejemplo real: 5261-20-O126, con $1.913.143.151 en la ficha y "Presupuesto Oficial $1.765.692.869" en las bases.
@@ -95,6 +101,13 @@ Reglas adicionales:
 - Claude: modelo por defecto `claude-opus-5-5`, salida estructurada con zod (`messages.parse`), `effort: low`.
 - Gemini: modelo por defecto `gemini-3.8-flash` (según la documentación oficial; no se pudo confirmar que esté disponible para la cuenta del usuario). Usa la **Interactions API** (`client.interactions.create`, `response_format` con esquema JSON y entrada `{type: 'document', data, mime_type}` para PDF). El esquema evita nulos (usa `0` / `"NINGUNA"`) y se normaliza con zod.
 - Se evaluó **NotebookLM y se descartó**: no tiene API oficial para cuentas normales (la API Enterprise no permite consultar cuadernos) y las herramientas no oficiales son frágiles. Se sugirió al usuario usarlo a mano sobre la carpeta de Drive cuando haga falta.
+
+## 5.1 Papelera de licitaciones vencidas
+
+- Una licitación es **vencida** cuando pasó su `fecha_cierre` (si solo tiene fecha, vence al final del día). `gestionarVencidas()` (en `src/db.js`) la mueve a la papelera (`papelera_desde`). Se ejecuta al iniciar el servidor, cada hora, al pedir el listado y al terminar cada ejecución del bot.
+- El listado principal excluye la papelera y muestra un aviso con acceso a la pestaña **Papelera**, donde se restaura o se elimina definitivamente. Restaurar marca `conservar = 1` para que no vuelva sola a la papelera.
+- **Auto-borrado** (`autoBorrarVencidas`, en Configuración): elimina las vencidas **sin ★**. Las marcadas con ★ esperan la decisión del usuario.
+- Eliminar borra la fila, sus documentos y la carpeta local en `data/adjuntos` (solo rutas dentro de esa carpeta). **No borra nada en Google Drive.**
 
 ## 6. Entorno de desarrollo (WSL2, Ubuntu 26.04)
 
@@ -122,3 +135,16 @@ a572d4f Agrega Gemini como proveedor de IA para el presupuesto
 7afca02 Agrega guía de instalación en otro equipo
 207dd45 Bot y app web para licitaciones de Mercado Público
 ```
+
+## Multiempresa (SaaS) — Fase 1 (17-10-2026)
+
+Decisión del usuario: vender LicitAI como **servicio en la nube por suscripción**, cobrando con **Mercado Pago y Flow**, con la **IA incluida en el plan** (API key del servicio, cupo diario por plan).
+
+- **Empresas** (`organizaciones`): cada cliente tiene sus licitaciones, documentos, búsquedas, ejecuciones, usuarios y ajustes (`org_settings`). Los ajustes globales (`settings`) son del servicio: credenciales de IA y de la app OAuth de Google. El diccionario de frases es global.
+- **Contexto** (`src/contexto.js`): `AsyncLocalStorage` con el `orgId`. `exigirSesion` corre cada petición en la empresa del usuario; el runner corre cada ejecución en su empresa. Las funciones de `db.js` leen `orgId()` y fallan si no hay contexto (evita escribir datos sin dueño). CLI: `ORG=<id> npm run bot`.
+- **Migración**: al arrancar, si `licitaciones` no tiene `org_id`, se reconstruyen las tablas con `org_id` en la clave y todo queda en la empresa n.º 1 (transacción). Respaldos previos en `data/respaldos/`.
+- **Bot**: cola global, una empresa a la vez (un navegador por servidor). Estado por empresa en `runner.js`.
+- **Adjuntos**: empresa 1 en `data/adjuntos/<id>`; las demás en `data/adjuntos/org-<n>/<id>`. `/adjuntos/*` solo sirve archivos registrados en la empresa del usuario.
+- **Roles**: `es_propietario` (el primer usuario: panel Empresas, IA, diccionario, credenciales de Google), `admin` de empresa (usuarios, vencidas, Drive propio), `usuario`.
+- **Planes** (`src/planes.js`): límites de usuarios y palabras clave, y cupo de IA en 24 h por empresa (`ia_consultas.org_id`). Empresas `suspendida`/`cancelada` no pueden ingresar ni ejecutar el bot.
+- **Pendiente**: Fase 2 (registro público con prueba de 14 días, correo de verificación y recuperación), Fase 3 (Mercado Pago y Flow con webhooks que activan o suspenden el plan; boleta SII aparte), Fase 4 (contenedor + servidor en GCP Santiago, dominio, HTTPS, respaldos; probar temprano el bloqueo de Mercado Público desde IP de nube).

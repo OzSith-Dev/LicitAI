@@ -1,20 +1,25 @@
 /**
  * Extracción del presupuesto máximo/disponible de una licitación.
  *
- * Capas, de la más confiable a la menos:
- *   1. Ficha de Mercado Público ("Monto Total Estimado", "Presupuesto", "Monto disponible").
- *   2. Documentos: se extrae el texto (PDF, DOCX, ZIP con ellos), se buscan todos los montos y se
+ * El monto que vale es el de los documentos (bases, resoluciones). Orden:
+ *   1. Documentos: se extrae el texto (PDF, DOCX, ZIP con ellos), se buscan todos los montos y se
  *      puntúa el contexto de cada uno (frases como "presupuesto disponible" suman; "multa",
- *      "garantía" o "1.000 UTM" restan).
- *   3. IA (opcional, Claude o Gemini con API key): si la ficha no trae el monto y los documentos no
- *      dan un ganador claro, se le envían solo los mejores fragmentos para que elija y normalice.
+ *      "garantía" o "1.000 UTM" restan). Se acepta si hay un ganador claro (confianza alta) o si el
+ *      mejor monto está junto a una frase del diccionario (frases aprendidas de la IA o agregadas a mano).
+ *   2. IA (Claude o Gemini, si hay API key): si los documentos no son concluyentes, revisa los mejores
+ *      fragmentos o, si no hay montos en el texto, lee el PDF principal completo. La frase que
+ *      identifica se agrega al diccionario para la próxima vez.
+ *   3. Ficha de Mercado Público ("Monto Total Estimado", "Presupuesto"): solo si ni los documentos
+ *      ni la IA dan el monto, y siempre con confianza baja.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import mammoth from 'mammoth';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { getLicitacion, setPresupuesto } from './db.js';
+import {
+  getLicitacion, setPresupuesto, listDiccionario, agregarFrase, registrarUsoFrase, normalizarFrase,
+} from './db.js';
 import { configIA, consultarFragmentos, consultarPdf } from './ia.js';
 
 const MAX_PDF_PAGES = 150;
@@ -113,21 +118,54 @@ const NEGATIVOS = [
   [/(remuneraci[oó]n|sueldo|honorarios?)\s/i, -4],
   [/sanci[oó]n|indemnizaci[oó]n|penalidad/i, -8],
 ];
+/* ---------------- Diccionario ---------------- */
+
+const PESO_DICCIONARIO = 14;
+const VARIANTES = { a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uúü]', n: '[nñ]' };
+
+/** Frases del diccionario como expresiones regulares que ignoran tildes, mayúsculas y espacios extra. */
+export function compilarDiccionario(filas = listDiccionario()) {
+  return filas
+    .map(f => ({
+      id: f.id, texto: f.texto,
+      re: new RegExp(f.frase.split(' ').map(p => [...p].map(ch => VARIANTES[ch] || ch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('')).join('[\\s,.:;-]+'), 'i'),
+    }))
+    .sort((a, b) => b.texto.length - a.texto.length); // la más específica primero
+}
+
+/** Valida y agrega al diccionario la frase que la IA identificó junto al monto. */
+function aprenderFrase(ia, lic, resultado, log) {
+  const texto = (resultado?.frase_clave || '').trim().replace(/\s+/g, ' ');
+  const frase = normalizarFrase(texto);
+  const palabras = frase.split(' ').filter(Boolean).length;
+  if (!frase || palabras < 2 || palabras > 10 || /\d|\$/.test(frase)) return;
+  if (NEGATIVOS.some(([re]) => re.test(frase))) return; // "monto de la garantía" no es presupuesto
+  // Debe aparecer de verdad en el texto de donde salió el monto (si hay texto)
+  if (resultado.cita && !normalizarFrase(resultado.cita).includes(frase)) return;
+  const r = agregarFrase({ texto, origen: ia.proveedor, licitacion_id: lic.id, cita: resultado.cita });
+  if (r.estado === 'agregada') log(`   📖 Frase agregada al diccionario: «${texto}»`);
+}
+
 // Montos "de reglamento" que casi nunca son el presupuesto
 const UMBRALES_UTM = new Set([100, 1000, 2000, 5000]);
 
-function puntuar(antes, despues, monto) {
+function puntuar(antes, despues, monto, diccionario) {
   let score = 0;
   const cerca = antes.slice(-140);
   for (const [re, w] of POSITIVOS) {
     if (re.test(cerca)) { score += w; break; } // el más específico que aparezca cerca
   }
+  const frase = diccionario.find(f => f.re.test(cerca)) || null;
+  if (frase) score = Math.max(score, PESO_DICCIONARIO);
   if (!score) for (const [re, w] of POSITIVOS) if (re.test(antes)) { score += Math.round(w / 2); break; }
   for (const [re, w] of POSTERIORES) if (re.test(despues)) score += w;
-  for (const [re, w] of NEGATIVOS) if (re.test(cerca)) score += w;
+  // Con una frase del diccionario, lo negativo solo cuenta entre la frase y el monto
+  // (una "garantía" en la oración anterior no debe restarle)
+  const tramo = frase ? cerca.slice(cerca.search(frase.re)) : cerca;
+  for (const [re, w] of NEGATIVOS) if (re.test(tramo)) score += w;
   if (monto.moneda === 'UTM' && UMBRALES_UTM.has(monto.valor)) score -= 10;
   if (monto.moneda === 'CLP' && monto.valor < 500000) score -= 8;
-  return score;
+  return { score, frase };
 }
 
 function pesoDocumento(nombre) {
@@ -137,7 +175,7 @@ function pesoDocumento(nombre) {
 }
 
 /** Todas las menciones de montos en un texto, con puntaje y cita. */
-export function candidatosEnTexto(texto, documento) {
+export function candidatosEnTexto(texto, documento, diccionario = []) {
   const plano = texto.replace(/\s+/g, ' ');
   const out = [];
   for (const m of plano.matchAll(MONTO_RE)) {
@@ -151,9 +189,10 @@ export function candidatosEnTexto(texto, documento) {
     if (!monto || !Number.isFinite(monto.valor) || monto.valor <= 0) continue;
     const antes = plano.slice(Math.max(0, m.index - 260), m.index);
     const despues = plano.slice(m.index + m[0].length, m.index + m[0].length + 120);
-    const score = puntuar(antes, despues, monto) + pesoDocumento(documento);
+    const p = puntuar(antes, despues, monto, diccionario);
+    const score = p.score + pesoDocumento(documento);
     out.push({
-      ...monto, score, documento,
+      ...monto, score, documento, frase: p.frase,
       cita: (antes.slice(-180) + m[0] + despues.slice(0, 90)).trim(),
       impuestos: /impuestos?\s+incluidos|iva\s+incluido|con\s+todos\s+los\s+impuestos/i.test(antes.slice(-80) + despues)
         ? 'incluidos' : /m[aá]s\s+iva|\+\s*iva|neto|sin\s+iva|exento/i.test(antes.slice(-60) + despues.slice(0, 60)) ? 'excluidos' : null,
@@ -172,8 +211,9 @@ export function rankear(candidatos) {
     else {
       g.menciones++;
       g.total += Math.min(4, c.score / 3);
-      if (c.score > g.score) Object.assign(g, { score: c.score, cita: c.cita, documento: c.documento });
+      if (c.score > g.score) Object.assign(g, { score: c.score, cita: c.cita, documento: c.documento, frase: c.frase ?? g.frase });
       g.impuestos ??= c.impuestos;
+      g.frase ??= c.frase;
     }
   }
   return [...grupos.values()].sort((a, b) => b.total - a.total);
@@ -217,12 +257,17 @@ export function desdeFicha(detalle = {}, montoListado = '') {
 
 const MAX_PDF_IA_BYTES = 30 * 1024 * 1024;
 
+// "pendiente": la IA no pudo revisar (límite de uso, error de red); se reintenta en el próximo cálculo
+export const ETIQUETA_CONFIANZA = { alta: 'Muy Confiable', media: 'Confiable', baja: 'Poco Confiable', pendiente: 'Revisión IA pendiente' };
+const etiqueta = c => ETIQUETA_CONFIANZA[c] || c;
+const fmt = r => `${r.moneda} ${r.valor.toLocaleString('es-CL')}`;
+
 function desdeIA(ia, r, origen) {
   if (!r.encontrado || !r.monto) return null;
   return {
     valor: r.monto, moneda: r.moneda || 'CLP', fuente: ia.proveedor, confianza: r.confianza,
     documento: origen?.documento || null, cita: origen?.cita || r.razon,
-    impuestos: r.impuestos === 'no_indica' ? null : r.impuestos, tipo: r.tipo,
+    impuestos: r.impuestos === 'no_indica' ? null : r.impuestos, tipo: r.tipo, frase_clave: r.frase_clave,
   };
 }
 
@@ -246,6 +291,7 @@ export async function leerPdfConIA(ia, licitacion, archivo) {
  */
 export async function calcularPresupuesto(lic, archivos, ia, log = () => {}) {
   const ficha = desdeFicha(lic.detalle, lic.monto || '');
+  const diccionario = compilarDiccionario();
 
   const candidatos = [];
   const escaneados = [];
@@ -256,51 +302,95 @@ export async function calcularPresupuesto(lic, archivos, ia, log = () => {}) {
     // PDF casi sin texto para su tamaño = escaneado (imágenes)
     const kb = fs.statSync(a.local_path).size / 1024;
     if (/\.pdf$/i.test(a.nombre) && (chars < 200 || (kb > 300 && chars < 2000))) escaneados.push(a);
-    for (const t of textos) candidatos.push(...candidatosEnTexto(t.texto, t.nombre));
+    for (const t of textos) candidatos.push(...candidatosEnTexto(t.texto, t.nombre, diccionario));
   }
   const rank = rankear(candidatos);
   const conf = confianza(rank);
   const top = rank.filter(c => c.total >= 5).slice(0, 5).map(({ valor, moneda, total, menciones, documento, cita, impuestos }) =>
     ({ valor, moneda, puntaje: Math.round(total), menciones, documento, cita, impuestos }));
 
-  let resultado = ficha;
+  let resultado = null;
   let nota = null;
-  if (ficha) {
-    // Si los documentos apuntan con fuerza a otro valor, se avisa (p. ej. ficha sin IVA y bases con IVA)
-    const best = rank[0];
-    if (best && (conf === 'alta' || conf === 'media') && best.moneda === ficha.moneda && Math.abs(best.valor - ficha.valor) / ficha.valor > 0.02) {
-      nota = `Los documentos indican ${best.moneda} ${best.valor.toLocaleString('es-CL')}`;
-    }
+  const hayDocumentos = archivos.some(a => a.local_path && fs.existsSync(a.local_path));
+
+  // 1) Documentos: ganador claro o frase del diccionario
+  if (rank[0]?.frase && rank[0].total - (rank[1]?.total ?? 0) >= 3) {
+    resultado = {
+      ...rank[0], fuente: 'diccionario', confianza: conf === 'alta' ? 'alta' : 'media',
+      documento: `${rank[0].documento} · «${rank[0].frase.texto}»`,
+    };
+    registrarUsoFrase(rank[0].frase.id);
+    log(`   📖 Diccionario: «${rank[0].frase.texto}» → ${fmt(rank[0])}`);
   } else if (rank.length && conf === 'alta') {
-    resultado = { ...rank[0], fuente: 'documento', confianza: conf };
-  } else if (ia?.apiKey && rank.length) {
-    try {
-      resultado = await arbitrarConIA(ia, lic, rank);
-      if (resultado) log(`   🤖 ${ia.nombre} eligió ${resultado.moneda} ${resultado.valor.toLocaleString('es-CL')} (${resultado.confianza})`);
-    } catch (e) {
-      log(`   ✗ ${ia.nombre}: ${e.message}`);
-      resultado = null;
-    }
-    if (!resultado) resultado = { ...rank[0], fuente: 'documento', confianza: 'baja' };
-  } else if (rank.length) {
-    resultado = { ...rank[0], fuente: 'documento', confianza: conf };
+    resultado = { ...rank[0], fuente: 'documento', confianza: 'alta' };
   }
 
-  // Sin monto y con PDFs escaneados: la IA lee el más probable (bases/resolución primero)
-  if (!resultado && escaneados.length && ia?.apiKey) {
-    const pdf = escaneados
-      .filter(a => fs.statSync(a.local_path).size <= MAX_PDF_IA_BYTES)
-      .sort((a, b) => pesoDocumento(b.nombre) - pesoDocumento(a.nombre))[0];
-    if (pdf) {
+  // 2) La IA revisa los documentos cuando no son concluyentes
+  let falloIA = null;
+  // Si la IA ya revisó esta licitación, se reutiliza su respuesta (cuida la cuota diaria de la API)
+  if (!resultado && ['claude', 'gemini'].includes(lic.presupuesto_fuente) && lic.presupuesto_confianza !== 'pendiente' && lic.presupuesto_valor != null) {
+    resultado = {
+      valor: lic.presupuesto_valor, moneda: lic.presupuesto_moneda, fuente: lic.presupuesto_fuente, confianza: lic.presupuesto_confianza,
+      documento: lic.presupuesto_documento, cita: lic.presupuesto_cita, impuestos: lic.presupuesto_impuestos,
+    };
+  }
+  if (!resultado && hayDocumentos && ia?.apiKey) {
+    if (rank.length) {
       try {
-        log(`   🤖 ${ia.nombre} leyendo PDF escaneado: ${pdf.nombre}`);
-        resultado = await leerPdfConIA(ia, lic, pdf);
+        resultado = await arbitrarConIA(ia, lic, rank);
+        if (resultado) aprenderFrase(ia, lic, resultado, log);
       } catch (e) {
         log(`   ✗ ${ia.nombre}: ${e.message}`);
+        falloIA = e.message;
       }
     }
+    if (!resultado && !falloIA) {
+      // Sin montos legibles (o la IA no eligió ninguno): lee el PDF más probable completo,
+      // primero bases/resoluciones y, entre ellos, los escaneados
+      const pdf = archivos
+        .filter(a => /\.pdf$/i.test(a.nombre) && a.local_path && fs.existsSync(a.local_path) && fs.statSync(a.local_path).size <= MAX_PDF_IA_BYTES)
+        .sort((a, b) => pesoDocumento(b.nombre) - pesoDocumento(a.nombre) || escaneados.includes(b) - escaneados.includes(a))[0];
+      if (pdf) {
+        try {
+          log(`   🤖 ${ia.nombre} leyendo ${escaneados.includes(pdf) ? 'PDF escaneado' : 'PDF'}: ${pdf.nombre}`);
+          resultado = await leerPdfConIA(ia, lic, pdf);
+          // Sin texto con qué verificar la frase: se acepta tal como la cita la IA
+          if (resultado) aprenderFrase(ia, lic, { ...resultado, cita: null }, log);
+        } catch (e) {
+          log(`   ✗ ${ia.nombre}: ${e.message}`);
+          falloIA = e.message;
+        }
+      }
+    }
+    if (resultado) log(`   🤖 ${ia.nombre} encontró ${fmt(resultado)} (${etiqueta(resultado.confianza)})`);
+    else if (!falloIA) log(`   🤖 ${ia.nombre} no encontró el presupuesto en los documentos`);
   }
 
+  // La IA no alcanzó a revisar: se muestra el mejor monto disponible como provisorio, sin marcarlo "baja"
+  if (!resultado && falloIA) {
+    const provisorio = ficha || rank[0];
+    if (provisorio) resultado = { ...provisorio, fuente: ficha ? 'ficha' : 'documento', confianza: 'pendiente' };
+    return { resultado, candidatos: top, nota: `Revisión con IA pendiente (${falloIA}); se reintentará en el próximo cálculo` };
+  }
+
+  // Sin IA configurada: lo mejor que dieron los documentos, con su propia confianza
+  if (!resultado && !ia?.apiKey && rank.length && conf === 'media') {
+    resultado = { ...rank[0], fuente: 'documento', confianza: 'media' };
+  }
+
+  // 3) Ni documentos ni IA: la ficha (o el mejor monto dudoso) con baja confianza
+  if (!resultado && ficha) {
+    resultado = { ...ficha, confianza: 'baja' };
+    nota = hayDocumentos ? 'No se encontró en los documentos; se usa el monto de la ficha' : 'Sin documentos descargados; se usa el monto de la ficha';
+  } else if (!resultado && rank.length) {
+    resultado = { ...rank[0], fuente: 'documento', confianza: 'baja' };
+  }
+
+  // Aviso si la ficha publica otro monto que el de los documentos (p. ej. ficha sin IVA y bases con IVA)
+  if (resultado && ficha && resultado.fuente !== 'ficha' && resultado.moneda === ficha.moneda
+      && Math.abs(resultado.valor - ficha.valor) / ficha.valor > 0.02) {
+    nota = `La ficha indica ${fmt(ficha)}`;
+  }
   if (!resultado && escaneados.length) {
     nota = `${escaneados.length} PDF escaneado(s) sin texto` + (ia?.apiKey ? '' : '; configura Claude o Gemini para leerlos');
   }

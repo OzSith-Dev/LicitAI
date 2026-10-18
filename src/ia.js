@@ -7,7 +7,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { getSettings } from './db.js';
+import { db, getSettings, setSetting } from './db.js';
+import { orgIdOpcional } from './contexto.js';
+import { getPlan } from './planes.js';
 
 export const PROVEEDORES = {
   claude: { nombre: 'Claude', modeloDefecto: 'claude-opus-5-5' },
@@ -25,6 +27,11 @@ export function configIA() {
   return apiKey ? { proveedor, nombre: PROVEEDORES[proveedor].nombre, apiKey, modelo } : null;
 }
 
+const DESC_FRASE_CLAVE = 'Expresión copiada LITERALMENTE del texto (2 a 8 palabras seguidas, sin números ni montos) con la que el '
+  + 'documento NOMBRA el presupuesto, tomada de la misma oración que el monto; p. ej. "monto disponible para esta contratación" '
+  + 'o "recursos comprometidos para la ejecución". Debe empezar por el sustantivo que identifica el monto, no por verbos '
+  + 'ni conectores como "alcanzan" o "asciende a". Vacío si no hay una.';
+
 export const ResultadoIA = z.object({
   encontrado: z.boolean(),
   monto: z.number().nullable(),
@@ -32,6 +39,7 @@ export const ResultadoIA = z.object({
   impuestos: z.enum(['incluidos', 'excluidos', 'no_indica']),
   tipo: z.string().describe('Cómo lo llama el documento, p. ej. "presupuesto disponible", "monto estimado"'),
   fragmento: z.number().int().nullable().describe('Número del fragmento del que sale el monto'),
+  frase_clave: z.string().describe(DESC_FRASE_CLAVE),
   confianza: z.enum(['alta', 'media', 'baja']),
   razon: z.string(),
 });
@@ -86,10 +94,11 @@ const SCHEMA_GEMINI = {
     impuestos: { type: 'string', enum: ['incluidos', 'excluidos', 'no_indica'] },
     tipo: { type: 'string', description: 'Cómo lo llama el documento, p. ej. "presupuesto disponible"' },
     fragmento: { type: 'integer', description: 'Número del fragmento del que sale el monto; 0 si no aplica' },
+    frase_clave: { type: 'string', description: DESC_FRASE_CLAVE },
     confianza: { type: 'string', enum: ['alta', 'media', 'baja'] },
     razon: { type: 'string' },
   },
-  required: ['encontrado', 'monto', 'moneda', 'impuestos', 'tipo', 'fragmento', 'confianza', 'razon'],
+  required: ['encontrado', 'monto', 'moneda', 'impuestos', 'tipo', 'fragmento', 'frase_clave', 'confianza', 'razon'],
 };
 
 async function gemini(ia, input) {
@@ -135,11 +144,129 @@ function mensajeError(ia, e) {
   return e.message;
 }
 
+export class LimiteIA extends Error {}
+
+// Segundos de espera que sugiere la API ("retryDelay": "33s" en el detalle del error de Gemini)
+function esperaSugerida(e) {
+  const m = String(e.body ?? e.message ?? '').match(/retryDelay"?\s*:\s*"?(\d+(?:\.\d+)?)s/);
+  return m ? Number(m[1]) : null;
+}
+
+// Cuota diaria agotada: no se vuelve a consultar al proveedor hasta esta hora
+const cuotaAgotadaHasta = {};
+
+/* ---------- Uso de la IA (barra de cuota en la app) ----------
+   La cuota de Gemini es una ventana móvil de 24 h: cada consulta "se libera" 24 h después de hecha
+   (así lo indica Google en el "retry in …"). Para Claude no hay cupo diario fijo; solo se cuenta. */
+db.exec(`CREATE TABLE IF NOT EXISTS ia_consultas (ts INTEGER NOT NULL, proveedor TEXT NOT NULL)`);
+if (!db.prepare('PRAGMA table_info(ia_consultas)').all().some(c => c.name === 'org_id')) {
+  db.exec('ALTER TABLE ia_consultas ADD COLUMN org_id INTEGER NOT NULL DEFAULT 1');
+}
+const VENTANA = 24 * 3600_000;
+const LIMITE_DEFECTO = { gemini: 20, claude: null };
+function leerCuota(prov) {
+  try { return JSON.parse(getSettings()[`iaCuota_${prov}`] || '{}'); } catch { return {}; }
+}
+function guardarCuota(prov, datos) {
+  setSetting(`iaCuota_${prov}`, JSON.stringify({ ...leerCuota(prov), ...datos }));
+}
+// Recupera la suspensión por cuota agotada si el servidor se reinició
+for (const prov of ['gemini', 'claude']) {
+  const c = leerCuota(prov);
+  if (c.agotadaHasta > Date.now()) cuotaAgotadaHasta[prov] = c.agotadaHasta;
+}
+function contarConsulta(prov) {
+  db.prepare('INSERT INTO ia_consultas (ts, proveedor, org_id) VALUES (?, ?, ?)').run(Date.now(), prov, orgIdOpcional() ?? 0);
+  db.prepare('DELETE FROM ia_consultas WHERE ts < ?').run(Date.now() - 7 * VENTANA);
+}
+
+// Uso de la empresa en las últimas 24 h (la IA va incluida en el plan, con un cupo diario)
+function usoEmpresa(org) {
+  return db.prepare('SELECT COUNT(*) AS n, MIN(ts) AS primera FROM ia_consultas WHERE org_id = ? AND ts > ?').get(org, Date.now() - VENTANA);
+}
+const horaCorta = t => new Date(t).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Estado de la cuota para la barra de la app. Si el plan de la empresa tiene cupo diario de IA, se muestra
+ * ese cupo; si es ilimitado (plan Empresa), se muestra el cupo del proveedor (la API key del servicio).
+ */
+export function cuotaIA() {
+  const s = getSettings();
+  const prov = s.iaProveedor === 'gemini' ? 'gemini' : 'claude';
+  const ia = configIA();
+  const c = leerCuota(prov);
+  const agotadaProv = cuotaAgotadaHasta[prov] > Date.now() ? cuotaAgotadaHasta[prov] : null;
+  const org = orgIdOpcional();
+  const plan = org ? getPlan() : null;
+  const base = { proveedor: prov, nombre: PROVEEDORES[prov].nombre, modelo: ia?.modelo || null, configurada: Boolean(ia) };
+  if (plan && plan.iaDia != null) {
+    const v = usoEmpresa(org);
+    const agotadaPlan = v.n >= plan.iaDia && v.primera ? v.primera + VENTANA : null;
+    const agotadaHasta = agotadaPlan || agotadaProv;
+    return { ...base, nombre: `plan ${plan.nombre}`, usadas: agotadaHasta ? Math.max(v.n, plan.iaDia) : v.n, limite: plan.iaDia,
+      agotadaHasta, reinicio: agotadaHasta || (v.primera ? v.primera + VENTANA : null) };
+  }
+  const v = db.prepare('SELECT COUNT(*) AS n, MIN(ts) AS primera FROM ia_consultas WHERE proveedor = ? AND ts > ?').get(prov, Date.now() - VENTANA);
+  const limite = c.limite ?? LIMITE_DEFECTO[prov];
+  return {
+    ...base, usadas: agotadaProv && limite ? Math.max(v.n, limite) : v.n, limite,
+    // cuándo se libera cupo: al vencer la suspensión o, si no, cuando la consulta más antigua sale de la ventana
+    agotadaHasta: agotadaProv, reinicio: agotadaProv || (v.primera ? v.primera + VENTANA : null),
+  };
+}
+
+/** Lanza LimiteIA si la empresa en curso ya usó el cupo diario de IA de su plan. */
+function verificarCupoPlan() {
+  const org = orgIdOpcional();
+  if (!org) return;
+  const plan = getPlan();
+  if (plan.iaDia == null) return;
+  const v = usoEmpresa(org);
+  if (v.n >= plan.iaDia) {
+    throw new LimiteIA(`Alcanzaste las ${plan.iaDia} consultas de IA diarias de tu plan ${plan.nombre}; se libera cupo a las ${horaCorta(v.primera + VENTANA)}`);
+  }
+}
+
+// "Please retry in 17h28m36s" → milisegundos
+function msHastaReintento(texto) {
+  const m = String(texto).match(/retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?/i);
+  return m ? ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000 : null;
+}
+
+/**
+ * Ejecuta la llamada. Ante el límite por minuto espera lo indicado y reintenta (hasta 3 veces);
+ * ante la cuota diaria agotada no reintenta y suspende las consultas hasta que se libere.
+ */
 async function ejecutar(ia, fn) {
-  try {
-    return await fn();
-  } catch (e) {
-    throw new Error(mensajeError(ia, e));
+  verificarCupoPlan();
+  const hasta = cuotaAgotadaHasta[ia.proveedor];
+  if (hasta > Date.now()) {
+    throw new LimiteIA(`Cuota diaria de ${ia.nombre} agotada; se libera a las ${new Date(hasta).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}`);
+  }
+  for (let intento = 1; ; intento++) {
+    try {
+      const r = await fn();
+      contarConsulta(ia.proveedor);
+      return r;
+    } catch (e) {
+      const status = e.status ?? e.statusCode;
+      const limite = status === 429 || e instanceof Anthropic.RateLimitError;
+      const detalle = String(e.body ?? e.message ?? '');
+      if (limite && /per day|PerDay|daily/i.test(detalle)) {
+        const espera = msHastaReintento(detalle) ?? 3600_000;
+        cuotaAgotadaHasta[ia.proveedor] = Date.now() + espera;
+        const cupo = detalle.match(/limit:\s*(\d+)\s*requests per day/i)?.[1];
+        guardarCuota(ia.proveedor, { agotadaHasta: Date.now() + espera, ...(cupo ? { limite: Number(cupo) } : {}) });
+        throw new LimiteIA(`Cuota diaria de ${ia.nombre} agotada${cupo ? ` (${cupo} consultas por día en tu plan)` : ''}; `
+          + `se libera a las ${new Date(Date.now() + espera).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}`);
+      }
+      if (limite && intento <= 3) {
+        const seg = Math.min(90, (esperaSugerida(e) ?? 20 * intento) + 2);
+        await new Promise(r => setTimeout(r, seg * 1000));
+        continue;
+      }
+      throw limite ? new LimiteIA(mensajeError(ia, e)) : new Error(mensajeError(ia, e));
+    }
   }
 }
 

@@ -7,6 +7,7 @@ async function api(url, opts = {}) {
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
   });
+  if (res.status === 401) { location.href = '/login' + location.hash; throw new Error('Sesión expirada.'); }
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
@@ -15,28 +16,47 @@ async function api(url, opts = {}) {
 /* ---------- Navegación ---------- */
 function currentTab() {
   const t = location.hash.replace('#', '').split('?')[0];
-  return ['licitaciones', 'config', 'ejecuciones'].includes(t) ? t : 'licitaciones';
+  if (t === 'ejecuciones' || t === 'bot') return 'buscador';
+  if (t === 'config' && !document.body.classList.contains('es-admin')) return 'licitaciones';   // Configuración: solo administradores
+  if (t === 'empresas' && !document.body.classList.contains('es-propietario')) return 'licitaciones';
+  return ['licitaciones', 'buscador', 'papelera', 'config', 'empresas'].includes(t) ? t : 'licitaciones';
 }
 function showTab() {
   const tab = currentTab();
   document.querySelectorAll('.view').forEach(v => { v.hidden = v.id !== `view-${tab}`; });
-  document.querySelectorAll('.tab').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
-  if (tab === 'config') loadConfig();
-  if (tab === 'ejecuciones') loadEjecuciones();
+  document.querySelectorAll('[data-tab]').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
+  cerrarMenuUsuario();
+  if (tab === 'config' || tab === 'buscador') loadConfig();
+  if (tab === 'config') { if (esPropietario()) loadDiccionario(); loadUsuarios(); loadPlan(); }
+  if (tab === 'empresas') loadEmpresas();
+  if (tab === 'buscador') loadEjecuciones();
+  if (tab === 'papelera') loadPapelera(); else loadPapeleraResumen();
   if (tab === 'licitaciones') loadLicitaciones();
 }
 window.addEventListener('hashchange', showTab);
 
 /* ---------- Días al cierre (calculado en vivo) ---------- */
 function cierreInfo(iso) {
-  if (!iso) return { txt: 'Sin fecha', cls: '', dias: Infinity };
+  if (!iso) return { txt: 'Sin fecha', corto: 'Sin fecha', cls: '', dias: Infinity };
   const ms = new Date(iso) - Date.now();
   const dias = ms / 86400000;
-  if (ms < 0) return { txt: 'Cerrada', cls: 'danger', dias };
-  if (dias < 1) return { txt: `Cierra en ${Math.max(1, Math.round(ms / 3600000))} h`, cls: 'danger', dias };
+  if (ms < 0) return { txt: 'Cerrada', corto: 'Cerrada', cls: 'danger', dias };
+  if (dias < 1) {
+    const h = Math.max(1, Math.round(ms / 3600000));
+    return { txt: `Cierra en ${h} h`, corto: `${h} h`, cls: 'danger', dias };
+  }
   const d = Math.floor(dias);
-  return { txt: `${d} día${d === 1 ? '' : 's'} para el cierre`, cls: d <= 3 ? 'danger' : d <= 7 ? 'warn' : 'ok', dias };
+  return { txt: `${d} día${d === 1 ? '' : 's'} para el cierre`, corto: `${d} día${d === 1 ? '' : 's'}`, cls: d <= 3 ? 'danger' : d <= 7 ? 'warn' : 'ok', dias };
 }
+// Fecha corta para la lista: "26 oct 15:01" (con año solo si no es el actual)
+const fmtCorta = iso => {
+  if (!iso) return '—';
+  const d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso);
+  const opts = { day: 'numeric', month: 'short' };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+  if (iso.length > 10) Object.assign(opts, { hour: '2-digit', minute: '2-digit', hour12: false });
+  return d.toLocaleString('es-CL', opts).replace(',', '');
+};
 const fmtFecha = iso => {
   if (!iso) return '—';
   const d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso);
@@ -47,76 +67,228 @@ const fmtFecha = iso => {
 
 /* ---------- Presupuesto ---------- */
 const fmtMonto = (v, m = 'CLP') => v == null ? '' : m === 'CLP' ? '$' + Number(v).toLocaleString('es-CL') : `${m} ${Number(v).toLocaleString('es-CL')}`;
-const FUENTE = { ficha: 'Ficha', documento: 'Documento', claude: 'Claude', gemini: 'Gemini', ia: 'IA', manual: 'Manual' };
-const CONF_CLS = { alta: 'ok', media: 'warn', baja: 'danger' };
+const FUENTE = { ficha: 'Ficha', documento: 'Documento', diccionario: 'Diccionario', claude: 'Claude', gemini: 'Gemini', ia: 'IA', manual: 'Manual' };
+const CONF_CLS = { alta: 'ok', media: 'yellow', baja: 'danger', pendiente: 'info' };
+const CONF_TXT = { alta: 'Muy Confiable', media: 'Confiable', baja: 'Poco Confiable', pendiente: 'Revisión IA pendiente' };
+// Grado de confianza para mostrar; una corrección manual es la decisión del usuario
+const confianzaDe = l => l.presupuesto_fuente === 'manual'
+  ? ['Manual', 'ok'] : [CONF_TXT[l.presupuesto_confianza] || l.presupuesto_confianza || '', CONF_CLS[l.presupuesto_confianza] || ''];
 
 function pptoResumen(l) {
   if (l.presupuesto_valor == null) {
     const rango = l.monto && l.monto !== '$' ? l.monto : '';
-    return `<span class="muted">No encontrado</span>${rango ? `<div class="hint">${esc(rango)}</div>` : ''}`;
+    return `<span class="muted">—</span><div class="ppto-src"><span title="${esc(rango)}">${rango ? esc(rango) : 'No encontrado'}</span></div>`;
   }
-  const conf = l.presupuesto_fuente === 'manual' ? 'ok' : CONF_CLS[l.presupuesto_confianza] || '';
-  return `<span class="ppto-val" title="${esc(l.presupuesto_cita || '')}">${esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda))}</span>
-    <div class="ppto-tags">
-      <span class="badge ${conf}">${esc(FUENTE[l.presupuesto_fuente] || l.presupuesto_fuente)}${l.presupuesto_fuente !== 'manual' && l.presupuesto_confianza ? ' · ' + esc(l.presupuesto_confianza) : ''}</span>
-      ${l.presupuesto_impuestos ? `<span class="hint">${l.presupuesto_impuestos === 'incluidos' ? 'IVA incl.' : 'sin IVA'}</span>` : ''}
-      ${l.presupuesto_nota ? '<span class="badge warn" title="' + esc(l.presupuesto_nota) + '">!</span>' : ''}
+  const [confTxt, confCls] = confianzaDe(l);
+  const iva = l.presupuesto_impuestos ? (l.presupuesto_impuestos === 'incluidos' ? ' · IVA incluido' : ' · sin IVA') : '';
+  const fuente = FUENTE[l.presupuesto_fuente] || l.presupuesto_fuente || '';
+  return `<span class="ppto-val" title="${esc((l.presupuesto_cita || '') + iva)}">${esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda))}</span>
+    <div class="ppto-src">
+      ${l.presupuesto_nota ? `<span class="badge warn" title="${esc(l.presupuesto_nota)}">!</span>` : ''}
+      ${l.presupuesto_fuente !== 'manual' ? `<span title="Fuente${iva}">${esc(fuente)}</span>` : ''}
+      <span class="badge ${confCls}">${esc(confTxt)}</span>
     </div>`;
 }
 
+// Nombre de la fuente: si es un documento descargado lo abre; si es la ficha, lleva al campo
+function linkFuente(l) {
+  const f = fuentePpto(l);
+  const doc = f?.tipo === 'doc' && l.documentos.find(d => d.nombre === f.nombre);
+  const url = doc && (doc.local_url || doc.drive_url);
+  return url
+    ? `<a class="link-fuente" href="${esc(url)}" target="_blank" rel="noopener" title="Abrir ${esc(doc.nombre)}">${esc(l.presupuesto_documento)}</a>`
+    : `<span class="link-fuente" role="button" tabindex="0" data-act="ir-fuente" title="Ir al origen del monto">${esc(l.presupuesto_documento)}</span>`;
+}
+
+// Dónde se obtuvo el presupuesto: un documento adjunto o un campo de la ficha
+function fuentePpto(l) {
+  const ref = (l.presupuesto_documento || '').split(' · «')[0].trim();
+  if (!ref || l.presupuesto_valor == null) return null;
+  if (ref.startsWith('Ficha: ')) return { tipo: 'ficha', campo: ref.slice(7), ref };
+  const doc = l.documentos.find(d => d.nombre === ref) || l.documentos.find(d => ref.includes(d.nombre) || d.nombre.includes(ref));
+  return doc ? { tipo: 'doc', nombre: doc.nombre, ref } : { tipo: 'otro', ref };
+}
+
+// El presupuesto se muestra como un submódulo desplegable: la cabecera resume monto, fuente y confianza
+const pptoPlegados = new Set();
 function pptoDetalle(l) {
   const cands = (l.presupuesto_candidatos || []).filter(c => !(c.valor === l.presupuesto_valor && c.moneda === l.presupuesto_moneda));
-  return `<div class="ppto-box">
-    <h4>Presupuesto</h4>
-    ${l.presupuesto_valor != null ? `
-      <p><b>${esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda))}</b> · fuente: ${esc(FUENTE[l.presupuesto_fuente] || '')}${l.presupuesto_documento ? ` (${esc(l.presupuesto_documento)})` : ''}${l.presupuesto_confianza && l.presupuesto_fuente !== 'manual' ? ` · confianza ${esc(l.presupuesto_confianza)}` : ''}${l.presupuesto_impuestos ? ` · impuestos ${esc(l.presupuesto_impuestos)}` : ''}</p>
-      ${l.presupuesto_cita ? `<blockquote>${esc(l.presupuesto_cita)}</blockquote>` : ''}` : '<p class="muted">No se encontró el presupuesto en la ficha ni en los documentos.</p>'}
+  const plegado = pptoPlegados.has(l.id);
+  const resumen = l.presupuesto_valor != null
+    ? `<b>${esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda))}</b> · fuente: ${esc(FUENTE[l.presupuesto_fuente] || '')}${l.presupuesto_documento ? ` (${['doc', 'ficha'].includes(fuentePpto(l)?.tipo)
+        ? linkFuente(l)
+        : esc(l.presupuesto_documento)})` : ''}${l.presupuesto_confianza && l.presupuesto_fuente !== 'manual' ? ` · <span class="badge ${CONF_CLS[l.presupuesto_confianza] || ''}">${esc(CONF_TXT[l.presupuesto_confianza] || l.presupuesto_confianza)}</span>` : ''}${l.presupuesto_impuestos ? ` · impuestos ${esc(l.presupuesto_impuestos)}` : ''}`
+    : '<span class="muted">No se encontró el presupuesto en la ficha ni en los documentos.</span>';
+  return `<div class="caja ppto-caja sub ${plegado ? 'plegado' : ''}">
+    <div class="sub-head" data-act="sub-ppto" role="button" tabindex="0" aria-expanded="${!plegado}" title="${plegado ? 'Desplegar' : 'Plegar'} el detalle del presupuesto">
+      <span class="sub-chev" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></span>
+      <div class="sub-tit"><small>Presupuesto</small><div>${resumen}</div></div>
+    </div>
+    <div class="sub-body" ${plegado ? 'hidden' : ''}><div class="ppto-box">
+    ${l.presupuesto_cita ? `<blockquote>${esc(l.presupuesto_cita)}</blockquote>` : ''}
     ${l.presupuesto_nota ? `<p class="doc-err">${esc(l.presupuesto_nota)}</p>` : ''}
     ${cands.length ? `<details><summary>Otros montos encontrados en los documentos (${cands.length})</summary>
       ${cands.map((c, i) => `<div class="cand">
         <div><b>${esc(fmtMonto(c.valor, c.moneda))}</b> <span class="hint">puntaje ${c.puntaje} · ${c.menciones} mención(es) · ${esc(c.documento)}</span>
         <div class="hint">«${esc(c.cita)}»</div></div>
-        <button class="btn sm" data-act="ppto-usar" data-i="${(l.presupuesto_candidatos || []).indexOf(c)}">Usar este</button>
+        <button class="accion" style="--c:#0b8f88" data-act="ppto-usar" data-i="${(l.presupuesto_candidatos || []).indexOf(c)}">Usar este</button>
       </div>`).join('')}</details>` : ''}
     <div class="ppto-edit">
       <input class="ppto-input" inputmode="decimal" placeholder="Corregir monto, ej. 45.000.000">
       <select class="ppto-moneda"><option>CLP</option><option>UF</option><option>UTM</option><option>USD</option></select>
-      <button class="btn sm" data-act="ppto-guardar">Guardar</button>
-      <button class="btn sm ghost" data-act="ppto-recalc">Recalcular</button>
-      ${l.presupuesto_fuente === 'manual' ? '<button class="btn sm ghost" data-act="ppto-auto">Volver a automático</button>' : ''}
+      <button class="accion" style="--c:#0b8f88" data-act="ppto-guardar"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></svg><span>Guardar</span></button>
+      ${l.presupuesto_fuente === 'manual' ? '<button class="accion" style="--c:#64748b" data-act="ppto-auto"><span>Volver a automático</span></button>' : ''}
     </div>
-  </div>`;
+  </div></div></div>`;
+}
+
+// Pliega o despliega el submódulo de presupuesto de una licitación
+async function alternarSubPpto(id) {
+  const caja = document.querySelector(`.fila[data-id="${CSS.escape(id)}"] .ppto-caja`);
+  if (!caja) return;
+  const head = caja.querySelector('.sub-head'), body = caja.querySelector('.sub-body');
+  const plegar_ = !pptoPlegados.has(id);
+  plegar_ ? pptoPlegados.add(id) : pptoPlegados.delete(id);
+  caja.classList.toggle('plegado', plegar_);
+  head.setAttribute('aria-expanded', String(!plegar_));
+  head.title = `${plegar_ ? 'Desplegar' : 'Plegar'} el detalle del presupuesto`;
+  if (plegar_) { await plegar(body, false, 180); if (pptoPlegados.has(id)) body.hidden = true; }
+  else { body.hidden = false; plegar(body, true, 220); }
 }
 
 /* ---------- Licitaciones ---------- */
 let licitaciones = [];
+let firma = '';                  // para no redibujar si los datos no cambiaron
 const abiertos = new Set();
+const PASO = 100;                // filas por tanda ("Mostrar más")
+let limite = PASO;
 
-async function loadLicitaciones() {
-  licitaciones = await api('/api/licitaciones');
-  const sel = $('#f-keyword');
-  const actual = sel.value;
-  const kws = [...new Set(licitaciones.flatMap(l => l.keywords))].sort();
-  sel.innerHTML = '<option value="">Todas las palabras clave</option>' + kws.map(k => `<option>${esc(k)}</option>`).join('');
-  sel.value = kws.includes(actual) ? actual : '';
+// Texto de búsqueda sin tildes ni mayúsculas
+const plano = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+async function loadLicitaciones({ forzar = false } = {}) {
+  const datos = await api('/api/licitaciones');
+  loadPapeleraResumen();
+  const nueva = JSON.stringify(datos);
+  if (!forzar && nueva === firma) return;
+  // Mientras se escribe dentro de una licitación abierta (p. ej. corrigiendo el monto) no se redibuja
+  if (!forzar && document.activeElement?.closest?.('#lista') && document.activeElement.matches('input, select, textarea')) return;
+  firma = nueva;
+  licitaciones = datos.map(l => ({
+    ...l,
+    _busqueda: plano([l.id, l.nombre, l.descripcion, l.organismo, l.responsable, l.presupuesto_valor, ...l.documentos.map(d => d.nombre)].join(' ')),
+  }));
+  await loadBusquedas();
   renderLicitaciones();
 }
 
+/* ---------- Pestañas de búsqueda (una por palabra clave) ---------- */
+let busquedas = [];
+let tabActiva = (() => { try { return localStorage.getItem('tabBusqueda') || ''; } catch { return ''; } })();
+const enTab = l => !tabActiva || l.keywords.includes(tabActiva);
+
+async function loadBusquedas() {
+  try { busquedas = await api('/api/busquedas'); } catch { /* se mantiene la lista anterior */ }
+  if (tabActiva && !busquedas.some(b => b.keyword === tabActiva)) elegirTab('', false);
+  renderTabs();
+}
+function elegirTab(kw, render = true) {
+  tabActiva = kw;
+  try { localStorage.setItem('tabBusqueda', kw); } catch {}
+  limite = PASO;
+  if (render) { renderTabs(); renderLicitaciones(); }
+}
+const fmtProceso = t => {
+  if (!t) return 'sin procesar';
+  const d = new Date(t.replace(' ', 'T'));
+  return d.toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+};
+function renderTabs() {
+  const nav = $('#busq-tabs');
+  const panel = $('#tab-panel');
+  panel.style.setProperty('--tc', busquedas.find(b => b.keyword === tabActiva)?.color || '#0b8f88');
+  panel.classList.toggle('con-tabs', busquedas.length > 0);
+  panel.classList.toggle('primera', !tabActiva);
+  if (!busquedas.length) { nav.innerHTML = ''; return; }
+  const cuenta = kw => licitaciones.filter(l => !kw || l.keywords.includes(kw)).length;
+  const ultima = busquedas.map(b => b.ultimo_proceso).filter(Boolean).sort().pop();
+  const tab = ({ kw, color, titulo, sub, cerrar, inactiva }) => `
+    <div class="btab ${tabActiva === kw ? 'activa' : ''} ${inactiva ? 'inactiva' : ''}" style="--tc:${color}" role="tab" aria-selected="${tabActiva === kw}">
+      <button type="button" class="btab-main" data-tab-kw="${esc(kw)}" title="${inactiva ? 'Ya no está en la configuración de búsqueda (historial)' : ''}">
+        <span class="btab-ico">${kw ? '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg>' : '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13M3.5 10h13M3.5 15h13"/></svg>'}</span>
+        <span class="btab-txt"><b>${esc(titulo)}<em>${cuenta(kw)}</em></b><small>${sub}</small></span>
+      </button>
+      ${cerrar ? `<button type="button" class="btab-x" data-borrar-busq="${esc(kw)}" title="Eliminar búsqueda «${esc(kw)}»" aria-label="Eliminar búsqueda ${esc(kw)}">×</button>` : ''}
+    </div>`;
+  nav.innerHTML = tab({ kw: '', color: '#0b8f88', titulo: 'Todas', sub: ultima ? `Últ. proceso ${esc(fmtProceso(ultima))}` : 'todas las búsquedas' })
+    + busquedas.map(b => tab({
+      kw: b.keyword, color: b.color || '#64748b', titulo: b.keyword, cerrar: true, inactiva: !b.activa,
+      sub: `${b.activa ? '' : 'Historial · '}Últ. proceso ${esc(fmtProceso(b.ultimo_proceso))}`,
+    })).join('');
+}
+$('#busq-tabs').addEventListener('click', async e => {
+  const x = e.target.closest('[data-borrar-busq]');
+  if (x) return borrarBusqueda(x.dataset.borrarBusq);
+  const t = e.target.closest('[data-tab-kw]');
+  if (t) elegirTab(t.dataset.tabKw);
+});
+
+async function borrarBusqueda(kw) {
+  const b = busquedas.find(x => x.keyword === kw);
+  if (!b) return;
+  const compartidas = b.total - b.exclusivas;
+  const ok = await confirmar({
+    titulo: `¿Eliminar la búsqueda «${kw}»?`,
+    html: `<p>Una vez eliminada <b>no se puede recuperar</b>.</p>
+      <ul>
+        <li>Se quitará «${esc(kw)}» de las palabras clave del buscador.</li>
+        ${b.exclusivas ? `<li>Se borrarán <b>${b.exclusivas} licitaci${b.exclusivas === 1 ? 'ón' : 'ones'}</b> encontradas solo por esta búsqueda, con sus adjuntos descargados en este equipo${b.favoritasExclusivas ? ` (<b>${b.favoritasExclusivas} con ★</b>)` : ''}.</li>` : ''}
+        ${compartidas ? `<li>${compartidas} licitaci${compartidas === 1 ? 'ón' : 'ones'} que también encontró otra búsqueda se conservan.</li>` : ''}
+      </ul>
+      ${b.carpetasDrive ? `<div class="dlg-drive">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3h7l6 10.5-3.5 6h-12L2.5 13.5z"/><path d="M8.5 3 15 14.5M15.5 3 9 14.5M2.5 13.5h13"/></svg>
+        <div><b>También se eliminarán ${b.carpetasDrive} carpeta${b.carpetasDrive === 1 ? '' : 's'} en Google Drive</b>
+        con todos los documentos subidos. Quedarán en la papelera de Drive, desde donde Google las borra definitivamente a los 30 días.</div>
+      </div>` : ''}`,
+    aceptar: 'Eliminar búsqueda',
+  });
+  if (!ok) return;
+  try {
+    const r = await api(`/api/busquedas/${encodeURIComponent(kw)}`, { method: 'DELETE' });
+    if (tabActiva === kw) elegirTab('', false);
+    flash(`Búsqueda «${kw}» eliminada${r.eliminadas ? `: ${r.eliminadas} licitaciones borradas` : ''}${r.carpetasDrive ? ` y ${r.carpetasDrive} carpetas de Drive enviadas a la papelera` : ''}.`
+      + (r.erroresDrive ? ` ${r.erroresDrive} carpetas de Drive no se pudieron eliminar.` : ''), Boolean(r.erroresDrive));
+    await loadLicitaciones({ forzar: true });
+  } catch (err) { flash(err.message, true); }
+}
+
+// Mensaje emergente de confirmación (reemplaza a confirm() del navegador)
+function confirmar({ titulo, html, aceptar = 'Aceptar', tipo = 'peligro' }) {
+  const dlg = $('#dlg-confirm');
+  dlg.dataset.tipo = tipo;
+  $('#dlg-ok').style.setProperty('--c', tipo === 'aviso' ? '#d97706' : tipo === 'ok' ? '#0b8f88' : '#d64035');
+  $('#dlg-titulo').textContent = titulo;
+  $('#dlg-msg').innerHTML = html;
+  $('#dlg-ok').querySelector('span').textContent = aceptar;
+  dlg.returnValue = '';
+  dlg.showModal();
+  return new Promise(ok => dlg.addEventListener('close', () => ok(dlg.returnValue === 'si'), { once: true }));
+}
+$('#dlg-confirm').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close('no'); });
+
 function filtradas() {
-  const texto = $('#f-texto').value.trim().toLowerCase();
-  const kw = $('#f-keyword').value;
+  const texto = plano($('#f-texto').value.trim());
+  const kw = tabActiva;
   const cierre = $('#f-cierre').value;
   const fav = $('#f-fav').checked;
   const list = licitaciones.filter(l => {
+    if (fConf && grupoConf(l) !== fConf) return false;
     const c = cierreInfo(l.fecha_cierre);
     if (cierre === 'vigentes' && c.dias < 0) return false;
     if ((cierre === '7' || cierre === '3') && (c.dias < 0 || c.dias > Number(cierre))) return false;
     if (kw && !l.keywords.includes(kw)) return false;
     if (fav && !l.favorita) return false;
-    if (texto) {
-      const hay = [l.id, l.nombre, l.descripcion, l.organismo, l.responsable, l.presupuesto_valor, ...l.documentos.map(d => d.nombre)].join(' ').toLowerCase();
-      if (!hay.includes(texto)) return false;
-    }
+    if (texto && !texto.split(/\s+/).every(t => l._busqueda.includes(t))) return false;
     return true;
   });
   const orden = $('#f-orden').value;
@@ -129,33 +301,158 @@ function filtradas() {
   return list.sort(key);
 }
 
+// Panel KPI: las tarjetas con filtro asociado se activan con un clic
+let fConf = '';                  // filtro por grado de confianza del presupuesto
+const grupoConf = l => l.presupuesto_valor == null ? 'sin' : l.presupuesto_fuente === 'manual' ? 'manual' : (l.presupuesto_confianza || 'baja');
+const GRUPOS_CONF = [
+  ['alta', 'Muy Confiable', 'ok'], ['media', 'Confiable', 'yellow'], ['baja', 'Poco Confiable', 'danger'],
+  ['pendiente', 'Revisión IA pendiente', 'info'], ['manual', 'Corregido a mano', 'teal'], ['sin', 'Sin presupuesto', 'muted'],
+];
+const ICO = {
+  lista: '<rect x="3" y="2.5" width="14" height="15" rx="2"/><path d="M6.5 7h7M6.5 10h7M6.5 13h4"/>',
+  check: '<circle cx="10" cy="10" r="7.5"/><path d="m6.5 10.2 2.4 2.4 4.6-4.9"/>',
+  reloj: '<circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10l3 2"/>',
+  dinero: '<rect x="2.5" y="5" width="15" height="10" rx="2"/><circle cx="10" cy="10" r="2.2"/><path d="M5.5 8v4M14.5 8v4"/>',
+  estrella: '<path d="m10 2.8 2.2 4.6 5 .6-3.7 3.4 1 5-4.5-2.5-4.5 2.5 1-5L2.8 8l5-.6z"/>',
+  docs: '<path d="M5 2.5h6.5L15 6v11.5H5z"/><path d="M11.5 2.5V6H15M7.5 10h5M7.5 13h5"/>',
+};
+const svg = d => `<svg viewBox="0 0 20 20" aria-hidden="true">${d}</svg>`;
+
 function renderStats() {
-  const vigentes = licitaciones.filter(l => cierreInfo(l.fecha_cierre).dias >= 0);
+  const base = licitaciones.filter(enTab);   // los indicadores siguen a la pestaña activa
+  const vigentes = base.filter(l => cierreInfo(l.fecha_cierre).dias >= 0);
   const urgentes = vigentes.filter(l => cierreInfo(l.fecha_cierre).dias <= 3);
-  const docs = licitaciones.reduce((n, l) => n + l.documentos.filter(d => d.local_url || d.drive_url).length, 0);
-  $('#stats').innerHTML = [
-    [licitaciones.length, 'Licitaciones capturadas'],
-    [vigentes.length, 'Vigentes'],
-    [urgentes.length, 'Cierran en ≤ 3 días'],
-    [docs, 'Documentos descargados'],
-  ].map(([n, l]) => `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+  const favs = base.filter(l => l.favorita).length;
+  const docsTot = base.reduce((n, l) => n + l.documentos.length, 0);
+  const docs = base.reduce((n, l) => n + l.documentos.filter(d => d.local_url || d.drive_url).length, 0);
+  const conPpto = vigentes.filter(l => l.presupuesto_moneda === 'CLP' && l.presupuesto_valor);
+  const total = conPpto.reduce((n, l) => n + l.presupuesto_valor, 0);
+  const cierre = $('#f-cierre').value;
+  const fav = $('#f-fav').checked;
+  const card = ({ ico, n, txt, sub = '', filtro, activo, cls = '' }) => {
+    const tag = filtro ? 'button' : 'div';
+    return `<${tag} ${filtro ? `type="button" data-kpi="${filtro}"` : ''} class="kpi-card ${cls} ${activo ? 'activo' : ''}">
+      <span class="kpi-ico">${svg(ico)}</span>
+      <span class="kpi-body"><b>${n}</b><span>${txt}</span>${sub ? `<small>${sub}</small>` : ''}</span></${tag}>`;
+  };
+  // Desglose del grado de confianza (sobre las vigentes)
+  const cuenta = Object.fromEntries(GRUPOS_CONF.map(([k]) => [k, 0]));
+  vigentes.forEach(l => cuenta[grupoConf(l)]++);
+  const grupos = GRUPOS_CONF.filter(([k]) => cuenta[k]);
+  const barra = grupos.map(([k, txt, cls]) =>
+    `<span class="seg ${cls}" style="flex:${cuenta[k]}" title="${txt}: ${cuenta[k]}"></span>`).join('');
+  const leyenda = grupos.map(([k, txt, cls]) =>
+    `<button type="button" class="conf-item ${fConf === k ? 'activo' : ''}" data-conf="${k}" title="Filtrar: ${txt}">
+      <i class="sw ${cls}"></i>${txt}<b>${cuenta[k]}</b></button>`).join('');
+
+  $('#stats').innerHTML = `
+    <div class="kpi-grid">
+      ${card({ ico: ICO.check, n: vigentes.length, txt: 'Vigentes', sub: `de ${base.length} capturadas`, filtro: 'vigentes', activo: cierre === 'vigentes' && !fav })}
+      ${card({ ico: ICO.lista, n: base.length, txt: 'Capturadas', sub: 'incluye cerradas', filtro: 'todas', activo: cierre === '' && !fav })}
+      ${card({ ico: ICO.reloj, n: urgentes.length, txt: 'Cierran ≤ 3 días', sub: urgentes.length ? 'requieren atención' : 'sin urgencias', filtro: '3', activo: cierre === '3', cls: urgentes.length ? 'alerta' : '' })}
+      ${card({ ico: ICO.dinero, n: total ? fmtMonto(total) : '—', txt: 'Presupuesto vigente', sub: `${conPpto.length} con monto en CLP`, cls: 'ancha' })}
+      ${card({ ico: ICO.estrella, n: favs, txt: 'Favoritas', filtro: 'fav', activo: fav, cls: 'fav' })}
+      ${card({ ico: ICO.docs, n: docs, txt: 'Documentos', sub: `de ${docsTot} descargados` })}
+    </div>
+    ${vigentes.length ? `<div class="kpi-conf">
+      <div class="kpi-conf-head"><span>Confianza del presupuesto <small>(vigentes)</small></span>
+        <span class="contador" id="contador"></span>
+        ${fConf ? '<button type="button" class="btn sm ghost" data-conf="">Quitar filtro</button>' : ''}${botonRevisarIA()}</div>
+      <div class="conf-bar">${barra}</div>
+      <div class="conf-leyenda">${leyenda}</div>
+    </div>` : '<span class="contador" id="contador"></span>'}`;
+}
+$('#stats').addEventListener('click', e => {
+  if (e.target.closest('#btn-revisar-ia')) return revisarConIA();
+  const c = e.target.closest('[data-conf]');
+  if (c) { fConf = fConf === c.dataset.conf ? '' : c.dataset.conf; limite = PASO; return renderLicitaciones(); }
+  const b = e.target.closest('[data-kpi]');
+  if (!b) return;
+  const f = b.dataset.kpi;
+  if (f === 'fav') $('#f-fav').checked = !$('#f-fav').checked;
+  else { $('#f-cierre').value = f === 'todas' ? '' : f; $('#f-fav').checked = false; }
+  limite = PASO;
+  renderLicitaciones();
+});
+
+// Botón "Revisar con IA": solo aparece si hay licitaciones esperando la revisión
+let revisionIA = null;           // progreso mientras corre: { hechos, total }
+function botonRevisarIA() {
+  // Por pestaña: solo cuenta (y revisa) las pendientes de la búsqueda activa
+  const n = licitaciones.filter(l => enTab(l) && l.presupuesto_confianza === 'pendiente').length;
+  if (!n && !revisionIA) return '';
+  const txt = revisionIA ? `Revisando con IA… ${revisionIA.hechos} de ${revisionIA.total}` : 'Revisar con IA';
+  const ambito = tabActiva ? `de la búsqueda «${tabActiva}»` : 'de todas las búsquedas';
+  return `<button type="button" class="btn sm ia-btn" id="btn-revisar-ia" ${revisionIA ? 'disabled' : ''}
+    title="Revisa con IA el presupuesto de las licitaciones ${esc(ambito)} en «Revisión IA pendiente»">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l1.6 4.4 4.4 1.6-4.4 1.6L10 14.5l-1.6-4.4L4 8.5l4.4-1.6zM15.5 13l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>
+    ${txt}${revisionIA ? '' : `<span class="ia-count">${n}</span>`}</button>`;
+}
+async function revisarConIA() {
+  try {
+    const tab = tabActiva;
+    revisionIA = await api('/api/presupuestos', { method: 'POST', body: { soloPendientes: true, keyword: tab || undefined } });
+    renderLicitaciones();
+    while (revisionIA.corriendo) {
+      await new Promise(r => setTimeout(r, 1500));
+      revisionIA = await api('/api/presupuestos');
+      if (revisionIA.corriendo) renderLicitaciones();
+    }
+    revisionIA = null;
+    await loadLicitaciones({ forzar: true });
+    const quedan = licitaciones.filter(l => (!tab || l.keywords.includes(tab)) && l.presupuesto_confianza === 'pendiente');
+    if (!quedan.length) flash(`Revisión con IA terminada${tab ? ` en «${tab}»` : ''}: no quedan pendientes.`);
+    else flash(`Quedan ${quedan.length} pendientes. ${quedan[0].presupuesto_nota || ''}`, true);
+  } catch (e) {
+    revisionIA = null; renderLicitaciones(); flash(e.message, true);
+  }
 }
 
+
 const PROCESO = {
-  completo: ['Documentos listos', 'ok'], con_errores: ['Con errores', 'warn'], error: ['Error', 'danger'],
+  completo: ['Docs listos', 'ok'], con_errores: ['Con errores', 'warn'], error: ['Error', 'danger'],
   procesando: ['Procesando…', 'info'], pendiente: ['Pendiente', ''],
 };
+const ICO_PROCESO = {
+  ok: '<path d="m5 10.5 3.2 3.2L15 7"/>', warn: '<path d="M10 6v5M10 14h.01"/>', danger: '<path d="m6.5 6.5 7 7M13.5 6.5l-7 7"/>',
+  info: '<path d="M10 4a6 6 0 1 1-6 6"/>', '': '<circle cx="10" cy="10" r="2"/>',
+};
+const ICO_ESTRELLA = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2.6 2.3 4.7 5.1.7-3.7 3.6.9 5.1L10 14.3l-4.6 2.4.9-5.1L2.6 8l5.1-.7z"/></svg>';
+const ICO_RELOJ_P = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.6 1.6"/></svg>';
 
-function docRow(d) {
+// Íconos a color: hoja con franja del tipo de archivo y carpeta estilo Windows
+const COLOR_EXT = { pdf: '#e5322d', doc: '#2b6cd4', docx: '#2b6cd4', xls: '#1f8a4c', xlsx: '#1f8a4c', csv: '#1f8a4c', zip: '#c27c0e', rar: '#c27c0e', '7z': '#c27c0e' };
+function iconoArchivo(ext) {
+  const c = COLOR_EXT[ext] || '#64748b';
+  const txt = (ext || 'doc').toUpperCase().slice(0, 4);
+  return `<svg class="ico-archivo" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M6.5 2h8.2L20 7.3V20a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#fff" stroke="${c}" stroke-width="1.4"/>
+    <path d="M14.7 2v3.8a1.5 1.5 0 0 0 1.5 1.5H20" fill="${c}" fill-opacity=".18" stroke="${c}" stroke-width="1.4" stroke-linejoin="round"/>
+    <rect x="1.5" y="11.2" width="${txt.length > 3 ? 17 : 15}" height="7.6" rx="1.8" fill="${c}"/>
+    <text x="${txt.length > 3 ? 10 : 9}" y="16.85" text-anchor="middle" fill="#fff" font-size="${txt.length > 3 ? 5 : 5.6}" font-weight="800" font-family="system-ui, sans-serif">${esc(txt)}</text>
+  </svg>`;
+}
+const ICO_CARPETA = `<svg class="ico-carpeta" viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M2.5 6.2A2.2 2.2 0 0 1 4.7 4h4.6l2.2 2.3h8A2.2 2.2 0 0 1 21.7 8.5v9.3a2.2 2.2 0 0 1-2.2 2.2H4.7a2.2 2.2 0 0 1-2.2-2.2z" fill="#e0a21b"/>
+  <path d="M2.5 9.6a1.6 1.6 0 0 1 1.6-1.6h15.9a1.6 1.6 0 0 1 1.6 1.6v8.2a2.2 2.2 0 0 1-2.2 2.2H4.7a2.2 2.2 0 0 1-2.2-2.2z" fill="#ffc83d"/>
+  <path d="M2.5 10.2h19.1" stroke="#fff" stroke-opacity=".55" stroke-width="1"/>
+</svg>`;
+const ICO_EXTERNO = '<svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3.5h5.5V9M16.5 3.5 9 11M14 11.5v4a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/></svg>';
+function docRow(d, fuente, carpetaUrl) {
+  const esFuente = fuente?.tipo === 'doc' && fuente.nombre === d.nombre;
   const ext = (d.nombre.split('.').pop() || '').toLowerCase().slice(0, 4);
+  const abrir = d.local_url || d.drive_url;
   const links = [
-    d.drive_url && `<a class="btn sm" href="${esc(d.drive_url)}" target="_blank" rel="noopener">Ver en Drive</a>`,
-    d.local_url && `<a class="btn sm ghost" href="${esc(d.local_url)}" target="_blank" rel="noopener">Local</a>`,
+    abrir && `<a class="accion" style="--c:${COLOR_EXT[ext] || '#64748b'}" href="${esc(abrir)}" target="_blank" rel="noopener" title="Abrir ${esc(d.nombre)}">${iconoArchivo(ext)}<span>Abrir</span></a>`,
+    // Abre la carpeta en el Explorador de Windows (Drive para escritorio o, si no, la copia local)
+    (d.local_url || d.drive_url) &&
+      `<button type="button" class="accion" style="--c:#d99a0b" data-act="carpeta" data-doc="${d.id}" title="Mostrar el archivo en su carpeta de Drive (Explorador de Windows)">${ICO_CARPETA}<span>Carpeta</span></button>`,
   ].filter(Boolean).join('');
-  return `<div class="doc">
-    <span class="ext ${esc(ext)}">${esc(ext)}</span>
+  return `<div class="doc ${esFuente ? 'es-fuente' : ''}" ${esFuente ? 'data-fuente' : ''}>
+    <span class="ext-ico">${iconoArchivo(ext)}</span>
     <div>
       <div class="doc-name">${esc(d.nombre)}</div>
+      ${esFuente ? '<span class="fuente-tag">$ Origen del presupuesto</span>' : ''}
       <div class="doc-sub">${esc([d.tipo, d.tamano, d.fecha_subida && 'subido ' + d.fecha_subida].filter(Boolean).join(' · '))}</div>
       ${d.error ? `<div class="doc-err">${esc(d.error)}</div>` : ''}
     </div>
@@ -163,68 +460,216 @@ function docRow(d) {
   </div>`;
 }
 
-function card(l) {
+// Marco del proyecto: descripción, fechas destacadas con línea de tiempo, responsable y organismo
+function resumenProyecto(l) {
+  const c = cierreInfo(l.fecha_cierre);
+  const aFecha = iso => iso ? new Date(iso.length === 10 ? iso + 'T00:00:00' : iso) : null;   // sin hora = hora local, no UTC
+  const ini = aFecha(l.fecha_publicacion);
+  const fin = aFecha(l.fecha_cierre);
+  const avance = ini && fin && fin > ini ? Math.min(100, Math.max(0, (Date.now() - ini) / (fin - ini) * 100)) : null;
+  const dia = d => { const t = d ? d.toLocaleDateString('es-CL', { weekday: 'long' }) : ''; return t.charAt(0).toUpperCase() + t.slice(1); };
+  const hora = iso => iso && iso.length > 10 ? new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' h' : '';
+  const fecha = d => d ? d.toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  const ICO_CAL = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.5v4M13 2.5v4"/></svg>';
+  const ICO_RELOJ = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10l3 2"/></svg>';
+  return `<section class="proyecto">
+    <div class="proy-tit">Descripción del proyecto</div>
+    ${l.descripcion ? `<p class="det-desc">${esc(l.descripcion)}</p>` : '<p class="det-desc muted">Sin descripción.</p>'}
+    <div class="fechas">
+      <div class="fecha pub">
+        <span class="f-ico">${ICO_CAL}</span>
+        <div><small>Publicada</small><b>${esc(fecha(ini))}</b><span>${esc([dia(ini), hora(l.fecha_publicacion)].filter(Boolean).join(' · '))}</span></div>
+      </div>
+      <div class="f-linea" aria-hidden="true">
+        <div class="f-barra ${c.cls}"><i style="width:${avance ?? 0}%"></i></div>
+        <span class="badge ${c.cls}">${esc(c.txt)}</span>
+      </div>
+      <div class="fecha cie ${c.cls}">
+        <span class="f-ico">${ICO_RELOJ}</span>
+        <div><small>Cierre</small><b>${esc(fecha(fin))}</b><span>${esc([dia(fin), hora(l.fecha_cierre)].filter(Boolean).join(' · '))}</span></div>
+      </div>
+    </div>
+    <dl class="det-meta">
+      <div><dt>Responsable</dt><dd>${l.responsable_url ? `<a href="${esc(l.responsable_url)}" target="_blank" rel="noopener">${esc(l.responsable)}</a>` : esc(l.responsable || '—')}</dd></div>
+      <div><dt>Organismo</dt><dd>${esc(l.organismo || '—')}</dd></div>
+    </dl>
+  </section>`;
+}
+
+function detalleHtml(l) {
+  const fichaUrl = (l.url_ficha || '').replace(/^http:/, 'https:');
+  const detalle = Object.entries(l.detalle || {});
+  const fuente = fuentePpto(l);
+  return `<div class="fila-det">
+    <div class="det-col">
+      ${resumenProyecto(l)}
+      ${l.error ? `<p class="doc-err">${esc(l.error)}</p>` : ''}
+      ${detalle.length ? `<div class="caja detalle"><h4>Ficha</h4><table>${detalle.map(([k, v]) => fuente?.tipo === 'ficha' && fuente.campo === k
+        ? `<tr class="es-fuente" data-fuente><td>${esc(k)} <span class="fuente-tag">$ Origen</span></td><td>${esc(v)}</td></tr>`
+        : `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></div>` : ''}
+      <div class="det-links">
+        ${fichaUrl ? `<a class="accion" style="--c:#0b8f88" href="${esc(fichaUrl)}" target="_blank" rel="noopener">${ICO_EXTERNO}<span>Ver en Mercado Público</span></a>` : ''}
+        ${l.drive_folder_url ? `<a class="accion" style="--c:#2b6cd4" href="${esc(l.drive_folder_url)}" target="_blank" rel="noopener" title="Abrir la carpeta en Google Drive (navegador)">${ICO_CARPETA}<span>Carpeta en Drive</span></a>` : ''}
+      </div>
+    </div>
+    <div class="det-col">
+      ${pptoDetalle(l)}
+      <div class="caja docs"><h4>Documentos (${l.documentos.length})</h4>
+        ${l.documentos.length ? l.documentos.map(d => docRow(d, fuente, l.drive_folder_url)).join('') : '<div class="doc"><span></span><div class="doc-sub">Sin documentos descargados</div></div>'}
+      </div>
+    </div>
+  </div>`;
+}
+
+function fila(l) {
   const c = cierreInfo(l.fecha_cierre);
   const [pTxt, pCls] = PROCESO[l.proceso] || [l.proceso, ''];
   const open = abiertos.has(l.id);
-  const fichaUrl = (l.url_ficha || '').replace(/^http:/, 'https:');
-  const detalle = Object.entries(l.detalle || {});
-  return `<article class="card" data-id="${esc(l.id)}">
-    <div class="card-head">
-      <span class="lic-id">${esc(l.id)}</span>
-      <span class="badge info">${esc(l.estado || '—')}</span>
-      <span class="badge ${pCls}" title="${esc(l.error || '')}">${esc(pTxt)}</span>
-      <span class="spacer"></span>
-      <span class="badge ${c.cls}">${esc(c.txt)}</span>
-      <button class="star ${l.favorita ? 'on' : ''}" data-act="fav" title="Marcar como favorita" aria-label="Favorita">★</button>
+  const conDocs = l.documentos.filter(d => d.local_url || d.drive_url).length;
+  const clases = ['fila', open && 'open', l.favorita && 'fav', !l.favorita && c.dias >= 0 && c.dias <= 3 && 'urgente'].filter(Boolean).join(' ');
+  return `<article class="${clases}" data-id="${esc(l.id)}">
+    <div class="fila-main" data-act="toggle" role="button" tabindex="0" aria-expanded="${open}" title="${open ? 'Clic para contraer' : 'Clic para ver el detalle'}">
+      <span class="chev" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></span>
+      <button class="star ${l.favorita ? 'on' : ''}" data-act="fav" title="${l.favorita ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-label="Favorita" aria-pressed="${Boolean(l.favorita)}">${ICO_ESTRELLA}</button>
+      <div class="tit">
+        <div class="l1"><span class="lic-id">${esc(l.id)}</span><span class="nombre" title="${esc(l.nombre)}">${esc(l.nombre)}</span></div>
+        <div class="l2"><span class="org">${esc(l.organismo || l.responsable || '')}</span>${l.keywords.map(k => `<span class="tag">${esc(k)}</span>`).join('')}</div>
+      </div>
+      <div class="col-ppto" ${l.presupuesto_valor != null ? 'data-act="ver-ppto" title="Ver de dónde se obtuvo el presupuesto"' : ''}>${pptoResumen(l)}</div>
+      <div class="col-cierre"><span class="pill ${c.cls}" title="${esc(c.txt)}">${ICO_RELOJ_P}${esc(c.corto)}</span><small title="${esc(fmtFecha(l.fecha_cierre))}">${esc(fmtCorta(l.fecha_cierre))}</small></div>
+      <div class="col-estado"><span class="pill ${pCls}" title="${esc(l.error || pTxt)}"><svg viewBox="0 0 20 20" aria-hidden="true">${ICO_PROCESO[pCls] ?? ''}</svg>${esc(pTxt)}</span>
+        <small class="docs-prog" title="${conDocs} de ${l.documentos.length} documentos descargados"><span class="prog ${l.documentos.length && conDocs === l.documentos.length ? 'lleno' : ''}"><i style="width:${l.documentos.length ? Math.round(conDocs / l.documentos.length * 100) : 0}%"></i></span>${conDocs}/${l.documentos.length} docs</small></div>
+      <button type="button" class="fila-del" data-act="del" title="Enviar a la papelera" aria-label="Enviar ${esc(l.id)} a la papelera"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12M8.5 9v5.5M11.5 9v5.5"/></svg></button>
     </div>
-    <h3>${esc(l.nombre)}</h3>
-    <p class="desc ${open ? 'open' : ''}">${esc(l.descripcion)}</p>
-    ${l.error ? `<p class="doc-err">${esc(l.error)}</p>` : ''}
-    <dl class="meta">
-      <div><dt>Responsable</dt><dd>${l.responsable_url ? `<a href="${esc(l.responsable_url)}" target="_blank" rel="noopener">${esc(l.responsable)}</a>` : esc(l.responsable || l.organismo || '—')}</dd></div>
-      <div><dt>Fecha de cierre</dt><dd>${esc(fmtFecha(l.fecha_cierre))}</dd></div>
-      <div><dt>Publicada</dt><dd>${esc(fmtFecha(l.fecha_publicacion))}</dd></div>
-      <div><dt>Presupuesto</dt><dd>${pptoResumen(l)}</dd></div>
-    </dl>
-    <div class="chips">${l.keywords.map(k => `<span class="chip">${esc(k)}</span>`).join('')}${l.tipo ? `<span class="chip">${esc(l.tipo)}</span>` : ''}</div>
-    ${open ? `
-      ${pptoDetalle(l)}
-      <div class="docs">${l.documentos.length ? l.documentos.map(docRow).join('') : '<div class="doc"><span></span><div class="doc-sub">Sin documentos descargados</div></div>'}</div>
-      ${detalle.length ? `<div class="detalle"><table>${detalle.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></div>` : ''}
-    ` : ''}
-    <div class="card-foot">
-      <button class="btn sm" data-act="toggle">${open ? 'Ocultar' : `Ver documentos (${l.documentos.length}) y detalle`}</button>
-      ${l.drive_folder_url ? `<a href="${esc(l.drive_folder_url)}" target="_blank" rel="noopener">Carpeta en Drive</a>` : ''}
-      ${fichaUrl ? `<a href="${esc(fichaUrl)}" target="_blank" rel="noopener">Ver en Mercado Público</a>` : ''}
-      <span class="spacer"></span>
-      <button class="btn sm ghost danger" data-act="del" title="Quitar de la lista">Quitar</button>
-    </div>
+    ${open ? detalleHtml(l) : ''}
   </article>`;
 }
 
 function renderLicitaciones() {
   renderStats();
   const list = filtradas();
-  $('#lista').innerHTML = list.length
-    ? list.map(card).join('')
-    : `<div class="empty">${licitaciones.length ? 'Ninguna licitación coincide con los filtros.' : 'Aún no hay licitaciones. Configura tus palabras clave y ejecuta el bot.'}</div>`;
+  const visibles = list.slice(0, limite);
+  $('#lista').innerHTML = visibles.map(fila).join('');
+  $('#mas').hidden = list.length <= limite;
+  $('#btn-mas').textContent = `Mostrar ${Math.min(PASO, list.length - limite)} más`;
+  const enPestana = licitaciones.filter(enTab).length;
+  $('#contador').textContent = list.length === enPestana ? `${list.length} licitaciones` : `${list.length} de ${enPestana}`;
+  const orden = $('#f-orden').value;
+  document.querySelectorAll('#lista-head [data-orden]').forEach(b => b.classList.toggle('activo', b.dataset.orden === orden));
+  if (!list.length) {
+    $('#lista').innerHTML = `<div class="empty">${licitaciones.length ? 'Ninguna licitación coincide con los filtros.' : 'Aún no hay licitaciones. Configura tus palabras clave en <a href="#buscador">Buscador</a> y ejecuta el bot.'}</div>`;
+  }
 }
 
-['#f-texto', '#f-keyword', '#f-cierre', '#f-orden', '#f-fav'].forEach(s => $(s).addEventListener('input', renderLicitaciones));
+// Redibuja solo una fila (abrir/cerrar, favorita) sin tocar el resto de la lista
+// Despliegue y repliegue animados (altura + opacidad); se omite si el sistema pide menos movimiento
+const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)');
+async function plegar(el, abrir, ms = 240) {
+  if (!el || sinMovimiento.matches || !el.animate) return;
+  const h = el.scrollHeight;
+  el.style.overflow = 'hidden';
+  const cuadros = [{ height: '0px', opacity: 0, transform: 'translateY(-4px)' }, { height: `${h}px`, opacity: 1, transform: 'none' }];
+  await el.animate(abrir ? cuadros : cuadros.reverse(), { duration: ms, easing: 'cubic-bezier(.2, .7, .2, 1)' }).finished.catch(() => {});
+  el.style.overflow = '';
+}
 
+// Abre o cierra una licitación sin redibujar la fila, para que la flecha gire con transición
+async function alternarFila(id) {
+  const el = document.querySelector(`.fila[data-id="${CSS.escape(id)}"]`);
+  const l = licitaciones.find(x => x.id === id);
+  if (!el || !l) return;
+  const main = el.querySelector('.fila-main');
+  if (abiertos.has(id)) {
+    abiertos.delete(id);
+    el.classList.remove('open');
+    main.setAttribute('aria-expanded', 'false');
+    main.title = 'Clic para ver el detalle';
+    const det = el.querySelector('.fila-det');
+    await plegar(det, false, 200);
+    if (!abiertos.has(id)) det?.remove();
+  } else {
+    abiertos.add(id);
+    el.classList.add('open');
+    main.setAttribute('aria-expanded', 'true');
+    main.title = 'Clic para contraer';
+    el.querySelector('.fila-det')?.remove();
+    main.insertAdjacentHTML('afterend', detalleHtml(l));
+    plegar(el.querySelector('.fila-det'), true);
+  }
+}
+
+// Lleva la vista al cuadro Presupuesto y al documento o campo de la ficha de donde salió, y los resalta
+function mostrarOrigen(id, conCaja) {
+  const el = document.querySelector(`.fila[data-id="${CSS.escape(id)}"]`);
+  if (!el) return;
+  const resaltar = n => { if (!n) return; n.classList.remove('resalta'); void n.offsetWidth; n.classList.add('resalta'); };
+  const caja = el.querySelector('.ppto-caja');
+  const origen = el.querySelector('[data-fuente]');
+  const comportamiento = sinMovimiento.matches ? 'auto' : 'smooth';
+  if (conCaja && caja) { caja.scrollIntoView({ behavior: comportamiento, block: 'nearest' }); resaltar(caja); }
+  if (origen) {
+    // dentro de la ficha (que tiene su propio scroll) se desplaza solo esa caja
+    const cont = origen.closest('.detalle');
+    if (cont) cont.scrollTo({ top: origen.offsetTop - cont.clientHeight / 3, behavior: comportamiento });
+    else if (!conCaja) origen.scrollIntoView({ behavior: comportamiento, block: 'nearest' });
+    setTimeout(() => resaltar(origen), conCaja ? 150 : 0);
+  }
+}
+
+function renderFila(id) {
+  const el = document.querySelector(`.fila[data-id="${CSS.escape(id)}"]`);
+  const l = licitaciones.find(x => x.id === id);
+  if (el && l) el.outerHTML = fila(l);
+}
+
+let tBusqueda;
+$('#f-texto').addEventListener('input', () => { clearTimeout(tBusqueda); tBusqueda = setTimeout(() => { limite = PASO; renderLicitaciones(); }, 120); });
+['#f-cierre', '#f-orden', '#f-fav'].forEach(s => $(s).addEventListener('input', () => { limite = PASO; renderLicitaciones(); }));
+$('#btn-mas').addEventListener('click', () => { limite += PASO; renderLicitaciones(); });
+$('#lista-head').addEventListener('click', e => {
+  const b = e.target.closest('[data-orden]');
+  if (!b) return;
+  $('#f-orden').value = b.dataset.orden;
+  renderLicitaciones();
+});
+// "/" enfoca la búsqueda
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && currentTab() === 'licitaciones' && !e.target.closest('input, select, textarea')) {
+    e.preventDefault();
+    $('#f-texto').focus();
+  }
+});
+
+$('#lista').addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && (e.target.matches('.fila-main, .link-fuente, .sub-head'))) { e.preventDefault(); e.target.click(); }
+});
 $('#lista').addEventListener('click', async e => {
   const btn = e.target.closest('[data-act]');
-  if (!btn) return;
-  const id = btn.closest('.card').dataset.id;
+  if (!btn || e.target.closest('a')) return;
+  const id = btn.closest('.fila').dataset.id;
   const lic = licitaciones.find(l => l.id === id);
   if (btn.dataset.act === 'toggle') {
-    abiertos.has(id) ? abiertos.delete(id) : abiertos.add(id);
+    alternarFila(id);
+  } else if (btn.dataset.act === 'carpeta') {
+    try {
+      btn.disabled = true;
+      const r = await api(`/api/documentos/${btn.dataset.doc}/carpeta`, { method: 'POST' });
+      if (r.origen === 'local') flash('La licitación no está en tu Drive sincronizado; se abrió la carpeta local.');
+    } catch (err) { flash(err.message, true); }
+    finally { btn.disabled = false; }
+  } else if (btn.dataset.act === 'sub-ppto') {
+    alternarSubPpto(id);
+  } else if (btn.dataset.act === 'ver-ppto' || btn.dataset.act === 'ir-fuente') {
+    if (!abiertos.has(id)) await alternarFila(id);
+    if (btn.dataset.act === 'ver-ppto' && pptoPlegados.has(id)) alternarSubPpto(id);
+    mostrarOrigen(id, btn.dataset.act === 'ver-ppto');
   } else if (btn.dataset.act === 'fav') {
     lic.favorita = lic.favorita ? 0 : 1;
+    renderFila(id);
+    renderStats();
     await api(`/api/licitaciones/${encodeURIComponent(id)}`, { method: 'PATCH', body: { favorita: lic.favorita } });
   } else if (btn.dataset.act.startsWith('ppto-')) {
-    const card = btn.closest('.card');
+    const card = btn.closest('.fila');
     const url = `/api/licitaciones/${encodeURIComponent(id)}`;
     try {
       btn.disabled = true;
@@ -242,74 +687,180 @@ $('#lista').addEventListener('click', async e => {
         await api(url, { method: 'PATCH', body: { presupuesto: null } });
       }
     } catch (err) { alert(err.message); }
-    await loadLicitaciones();
-    return;
+    document.activeElement?.blur?.();
+    await loadLicitaciones({ forzar: true });
   } else if (btn.dataset.act === 'del') {
-    if (!confirm(`¿Quitar ${id} de la lista? Si vuelve a aparecer en una búsqueda, el bot la capturará de nuevo.`)) return;
-    await api(`/api/licitaciones/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    licitaciones = licitaciones.filter(l => l.id !== id);
+    const ok = await confirmar({
+      titulo: `¿Enviar ${id} a la papelera?`,
+      html: `<p><b>${esc(lic.nombre)}</b></p>
+        <ul><li>Sale del listado y queda en la <b>Papelera</b>, donde puedes restaurarla o eliminarla definitivamente.</li>
+        <li>Mientras esté en la papelera, las nuevas búsquedas la <b>omitirán</b> aunque vuelva a aparecer en Mercado Público.</li></ul>`,
+      aceptar: 'Enviar a la papelera', tipo: 'aviso',
+    });
+    if (!ok) return;
+    const fila = btn.closest('.fila');
+    try {
+      await api(`/api/licitaciones/${encodeURIComponent(id)}/papelera`, { method: 'POST' });
+      if (!sinMovimiento.matches) await fila.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(40px)' }], { duration: 220, easing: 'ease-in' }).finished;
+      licitaciones = licitaciones.filter(l => l.id !== id);
+      abiertos.delete(id);
+      firma = '';
+      renderLicitaciones();
+      loadPapeleraResumen();
+      flash(`${id} enviada a la papelera.`);
+    } catch (err) { flash(err.message, true); }
   }
-  renderLicitaciones();
 });
+
+/* ---------- Tema (claro / oscuro / según el sistema) ---------- */
+const TEMAS = { auto: ['◐', 'Tema: automático (sigue al sistema)'], light: ['☀', 'Tema: claro'], dark: ['☾', 'Tema: oscuro'] };
+function pintarTema() {
+  const t = document.documentElement.dataset.theme || 'auto';
+  $('#btn-tema').textContent = TEMAS[t][0];
+  $('#btn-tema').title = `${TEMAS[t][1]} · clic para cambiar`;
+  const oscuro = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelector('link[rel=icon]').href = oscuro ? 'img/logo-oscuro-icono.png' : 'img/logo-claro-icono.png';
+}
+$('#btn-tema').addEventListener('click', () => {
+  const orden = ['auto', 'light', 'dark'];
+  const actual = document.documentElement.dataset.theme || 'auto';
+  const sig = orden[(orden.indexOf(actual) + 1) % orden.length];
+  if (sig === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = sig;
+  try { sig === 'auto' ? localStorage.removeItem('tema') : localStorage.setItem('tema', sig); } catch { /* sin almacenamiento */ }
+  pintarTema();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', pintarTema);
+pintarTema();
 
 /* ---------- Ejecución del bot ---------- */
 let corriendo = false;
-let logVisible = false;
 
 async function pollRun() {
   try {
     const s = await api('/api/run');
     const estabaCorriendo = corriendo;
     corriendo = s.corriendo;
-    $('#run-dot').classList.toggle('on', s.corriendo);
+    document.querySelectorAll('.bot').forEach(b => b.classList.toggle('on', s.corriendo));
+    renderProgreso(s);
+    $('#run-dot2').classList.toggle('on', s.corriendo);
+    $('#run-panel').classList.toggle('corriendo', s.corriendo);
+    renderRunStats(s);
     $('#btn-run').disabled = s.corriendo;
     $('#btn-stop').hidden = !s.corriendo;
     const ultima = s.log[s.log.length - 1] || '';
-    $('#run-text').textContent = s.corriendo
-      ? `Bot trabajando… ${ultima.replace(/^\[[^\]]+\]\s*/, '')}`
+    // Píldora del encabezado: texto corto; el detalle completo va en la vista Buscador
+    $('#run-text').textContent = s.corriendo ? 'Trabajando…'
+      : s.resumen && !s.resumen.error ? `Última: ${s.resumen.encontradas} encontradas`
+        : s.resumen?.error ? 'Última ejecución con error' : 'Detenido';
+    $('#runbar').title = s.corriendo ? ultima.replace(/^\[[^\]]+\]\s*/, '') : 'Estado del bot buscador';
+    const pos = s.corriendo && s.progreso ? `${s.progreso.actual}/${s.progreso.total} · ` : '';
+    $('#run-detalle').textContent = s.corriendo
+      ? `Bot trabajando… ${pos}${ultima.replace(/^\[[^\]]+\]\s*/, '')}`
       : s.resumen && !s.resumen.error
         ? `Última ejecución: ${s.resumen.encontradas} encontradas · ${s.resumen.fichas ?? s.resumen.procesadas} fichas leídas · ${s.resumen.documentos} documentos`
           + (s.resumen.pendientes ? ` · ${s.resumen.pendientes} con adjuntos pendientes (bloqueo de Mercado Público)` : '')
         : s.resumen?.error ? `Última ejecución con error: ${s.resumen.error}` : 'Bot detenido';
-    if (logVisible) {
+    if (currentTab() === 'buscador') {
+      loadCuotaIA();
       const el = $('#livelog');
       const abajo = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
       el.textContent = s.log.join('\n') || 'Sin actividad todavía.';
+      $('#log-lineas').textContent = s.log.length ? `${s.log.length} líneas` : '';
       if (abajo) el.scrollTop = el.scrollHeight;
     }
     // Refresca la lista mientras trabaja y al terminar
     if ((s.corriendo || estabaCorriendo) && currentTab() === 'licitaciones') loadLicitaciones();
+    // Al empezar o terminar una ejecución, actualiza el historial
+    if (s.corriendo !== estabaCorriendo && currentTab() === 'buscador') loadEjecuciones();
   } catch { /* servidor no disponible momentáneamente */ }
-  setTimeout(pollRun, corriendo ? 2500 : 8000);
+  clearTimeout(pollRun.t);
+  pollRun.t = setTimeout(pollRun, corriendo ? 2500 : 8000);
+}
+
+// Avance de la ejecución: en qué licitación va del total encontrado
+function renderProgreso(s) {
+  const p = s.corriendo && s.progreso;
+  $('#run-prog').hidden = !p;
+  if (!p) return;
+  $('#rp-fill').style.width = `${Math.round(p.actual / p.total * 100)}%`;
+  $('#rp-txt').innerHTML = `<b>${p.actual}</b> de <b>${p.total}</b> licitaciones · ${esc(p.id)}`;
+}
+
+// Barra de cuota de la IA: consultas usadas en las últimas 24 h y cuándo se libera
+async function loadCuotaIA() {
+  let c;
+  try { c = await api('/api/ia/cuota'); } catch { return; }
+  const el = $('#ia-cuota');
+  el.hidden = !c.configurada;
+  if (!c.configurada) return;
+  const hora = t => new Date(t).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const dia = t => new Date(t).toDateString() === new Date().toDateString() ? 'hoy' : 'mañana';
+  const pct = c.limite ? Math.min(100, Math.round(c.usadas / c.limite * 100)) : 0;
+  const cls = c.agotadaHasta || pct >= 100 ? 'agotada' : pct >= 75 ? 'alta' : '';
+  const libera = c.agotadaHasta ? `Agotada · se libera ${dia(c.agotadaHasta)} a las <b>${hora(c.agotadaHasta)}</b>`
+    : c.reinicio && c.usadas ? `Se libera cupo ${dia(c.reinicio)} a las ${hora(c.reinicio)}` : 'Cupo completo disponible';
+  el.className = `ia-cuota ${cls}`;
+  el.innerHTML = `
+    <div class="iac-head"><span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l1.6 4.4 4.4 1.6-4.4 1.6L10 14.5l-1.6-4.4L4 8.5l4.4-1.6z"/></svg>
+      Cuota de IA · ${esc(c.nombre)}</span>
+      <b>${c.limite ? `${c.usadas} / ${c.limite}` : `${c.usadas}`} <small>${c.limite ? 'consultas en 24 h' : 'consultas en 24 h (sin cupo fijo)'}</small></b></div>
+    ${c.limite ? `<div class="iac-barra"><i style="width:${pct}%"></i></div>` : ''}
+    <div class="iac-pie">${libera}</div>`;
+}
+
+// Cifras de la última ejecución (o de la actual) como tarjetas pequeñas
+let ultimaEjecucion = null;     // respaldo cuando el servidor se reinició y no tiene resumen en memoria
+function renderRunStats(s) {
+  const r = s.resumen || (!s.corriendo && ultimaEjecucion?.resumen);
+  $('#run-stats-tit').hidden = !r || r.error || s.corriendo;
+  if (!r || r.error) { $('#run-stats').innerHTML = ''; return; }
+  const item = (n, txt, cls = '') => `<div class="rs ${cls}"><b>${n ?? 0}</b><span>${txt}</span></div>`;
+  $('#run-stats').innerHTML = [
+    item(r.encontradas, 'encontradas'),
+    item(r.fichas ?? r.procesadas, 'fichas leídas'),
+    item(r.documentos, 'documentos'),
+    item(r.errores, 'errores', r.errores ? 'mal' : ''),
+    r.pendientes ? item(r.pendientes, 'adjuntos pendientes', 'aviso') : '',
+    r.enPapelera ? item(r.enPapelera, 'omitidas (papelera)', 'aviso') : '',
+  ].join('');
 }
 
 $('#btn-run').addEventListener('click', async () => {
   try {
     await api('/api/run', { method: 'POST' });
-    logVisible = true; $('#livelog').hidden = false; $('#btn-log').textContent = 'Ocultar log';
     corriendo = true;
+    clearTimeout(pollRun.t);
+    pollRun();
   } catch (e) { alert(e.message); }
 });
 $('#btn-stop').addEventListener('click', () => api('/api/run/stop', { method: 'POST' }));
-$('#btn-log').addEventListener('click', () => {
-  logVisible = !logVisible;
-  $('#livelog').hidden = !logVisible;
-  $('#btn-log').textContent = logVisible ? 'Ocultar log' : 'Ver log';
-});
 
 /* ---------- Configuración ---------- */
 let keywords = [];
 
+// Aviso breve: en la zona de mensajes de la vista o, si la vista no tiene, como aviso flotante
 function flash(msg, err = false) {
-  const f = $('#flash');
+  let f = $('.view:not([hidden]) .flash');
+  if (!f) {
+    f = $('#toast') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast', className: 'flash toast', role: 'status' }));
+  }
   f.textContent = msg; f.hidden = false; f.classList.toggle('err', err);
   clearTimeout(flash.t); flash.t = setTimeout(() => { f.hidden = true; }, 6000);
 }
 
 function renderKeywords() {
   $('#kw-chips').innerHTML = keywords.map((k, i) =>
-    `<span class="chip">${esc(k)}<button type="button" data-i="${i}" aria-label="Quitar ${esc(k)}">×</button></span>`).join('');
+    `<span class="chip"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg>${esc(k)}<button type="button" data-i="${i}" aria-label="Quitar ${esc(k)}" title="Quitar">×</button></span>`).join('');
+  $('#kw-count').textContent = keywords.length ? `${keywords.length}` : '';
 }
+function agregarKeyword() {
+  const v = $('#kw-input').value.trim();
+  if (v && !keywords.includes(v)) keywords.push(v);
+  $('#kw-input').value = '';
+  renderKeywords();
+  $('#kw-input').focus();
+}
+$('#kw-add').addEventListener('click', agregarKeyword);
 $('#kw-chips').addEventListener('click', e => {
   const b = e.target.closest('button[data-i]');
   if (b) { keywords.splice(Number(b.dataset.i), 1); renderKeywords(); }
@@ -317,10 +868,7 @@ $('#kw-chips').addEventListener('click', e => {
 $('#kw-input').addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ',') return;
   e.preventDefault();
-  const v = e.target.value.trim();
-  if (v && !keywords.includes(v)) keywords.push(v);
-  e.target.value = '';
-  renderKeywords();
+  agregarKeyword();
 });
 
 async function loadConfig() {
@@ -330,6 +878,10 @@ async function loadConfig() {
   $('#c-max').value = c.maxPorKeyword;
   $('#c-intervalo').value = c.intervaloHoras;
   $('#c-reprocesar').checked = c.reprocesar;
+  $('#c-auto-borrar').checked = c.autoBorrarVencidas;
+  $('#c-sigiloso').checked = c.sigiloso;
+  $('#c-espera-min').value = c.esperaMin;
+  $('#c-espera-max').value = c.esperaMax;
   $('#c-client-id').value = c.driveClientId;
   $('#c-client-secret').value = '';
   $('#c-client-secret').placeholder = c.driveClientSecretSet ? '•••••••• (guardado)' : '';
@@ -370,18 +922,27 @@ $('#btn-save-bot').addEventListener('click', async () => {
   if (pendiente && !keywords.includes(pendiente)) { keywords.push(pendiente); $('#kw-input').value = ''; renderKeywords(); }
   await api('/api/config', {
     method: 'PUT',
-    body: { keywords, maxPorKeyword: $('#c-max').value, intervaloHoras: $('#c-intervalo').value, reprocesar: $('#c-reprocesar').checked },
+    body: { keywords, maxPorKeyword: $('#c-max').value, intervaloHoras: $('#c-intervalo').value, reprocesar: $('#c-reprocesar').checked, sigiloso: $('#c-sigiloso').checked,
+      esperaMin: $('#c-espera-min').value, esperaMax: $('#c-espera-max').value },
   });
   flash('Configuración de búsqueda guardada.');
+  loadConfig();
+});
+
+$('#btn-save-vencidas').addEventListener('click', async () => {
+  await api('/api/config', { method: 'PUT', body: { autoBorrarVencidas: $('#c-auto-borrar').checked } });
+  flash($('#c-auto-borrar').checked ? 'Auto-borrado activado: las vencidas sin ★ se borrarán solas.' : 'Auto-borrado desactivado.');
+  loadPapeleraResumen();
 });
 
 async function saveDrive() {
   await api('/api/config', {
     method: 'PUT',
-    body: { driveClientId: $('#c-client-id').value, driveClientSecret: $('#c-client-secret').value, driveRuta: $('#c-ruta').value },
+    // Las credenciales de la app de Google son del servicio: solo las envía el propietario
+    body: esPropietario() ? { driveClientId: $('#c-client-id').value, driveClientSecret: $('#c-client-secret').value, driveRuta: $('#c-ruta').value } : { driveRuta: $('#c-ruta').value },
   });
 }
-$('#btn-save-drive').addEventListener('click', async () => { await saveDrive(); flash('Credenciales guardadas.'); loadConfig(); });
+$('#btn-save-drive').addEventListener('click', async () => { await saveDrive(); flash('Configuración de Drive guardada.'); loadConfig(); });
 $('#btn-connect').addEventListener('click', async () => {
   try {
     await saveDrive();
@@ -438,24 +999,650 @@ $('#btn-recalc-todos').addEventListener('click', async () => {
   } catch (e) { flash(e.message, true); }
 });
 
-/* ---------- Ejecuciones ---------- */
+/* ---------- Papelera ---------- */
+let papelera = [];
+const MOTIVO_PAP = { vencida: ['Vencida', 'warn'], manual: ['Quitada', 'info'] };
+
+function pintarResumenPapelera() {
+  const n = papelera.length;
+  const vencidas = papelera.filter(l => l.papelera_motivo === 'vencida');
+  const fav = vencidas.filter(l => l.favorita).length;
+  $('#papelera-count').hidden = false;
+  $('#papelera-count').classList.toggle('cero', n === 0);
+  $('#papelera-count').textContent = n;
+  $('#pap-total').textContent = n;
+  // El aviso del panel principal es para las vencidas, que esperan aprobación de borrado
+  $('#aviso-papelera').hidden = vencidas.length === 0;
+  $('#aviso-papelera-texto').textContent = vencidas.length === 0 ? '' :
+    `🗑 ${vencidas.length === 1 ? '1 licitación vencida' : `${vencidas.length} licitaciones vencidas`} en la papelera${fav ? ` (${fav} con ★)` : ''}. ${vencidas.length === 1 ? 'Revísala' : 'Revísalas'} y aprueba su borrado.`;
+}
+async function loadPapeleraResumen() {
+  try { papelera = await api('/api/papelera'); pintarResumenPapelera(); } catch { /* sin conexión momentánea */ }
+}
+const ICO_RESTAURAR = '<svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 0 1.8-4.3M4 3.5v3.2h3.2"/></svg>';
+const ICO_BORRAR = '<svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12M8.5 9v5.5M11.5 9v5.5"/></svg>';
+async function loadPapelera() {
+  papelera = await api('/api/papelera');
+  pintarResumenPapelera();
+  $('#pap-todas').checked = false;
+  $('#pap-hint').textContent = papelera.length
+    ? 'Restaurar devuelve la licitación al listado. Eliminar definitivamente la borra de la app junto con su copia local de los adjuntos (los archivos en Google Drive se conservan). Mientras estén aquí, las nuevas búsquedas las omiten.'
+    : '';
+  $('#tabla-papelera tbody').innerHTML = papelera.map(l => {
+    const [mot, motCls] = MOTIVO_PAP[l.papelera_motivo] || MOTIVO_PAP.vencida;
+    return `<tr data-id="${esc(l.id)}">
+    <td class="pap-check"><input type="checkbox" class="pap-sel" value="${esc(l.id)}" aria-label="Seleccionar ${esc(l.id)}"></td>
+    <td class="pap-lic">${l.favorita ? '<span class="star-on" title="Favorita">★</span> ' : ''}<b>${esc(l.id)}</b> · ${esc(l.nombre)}<div class="org">${esc(l.organismo || '')}</div></td>
+    <td><span class="pill ${motCls}">${mot}</span></td>
+    <td>${esc(fmtFecha(l.fecha_cierre))}</td>
+    <td>${l.presupuesto_valor != null ? esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda)) : '—'}</td>
+    <td>${l.documentos}</td>
+    <td>${esc(fmtFecha(l.papelera_desde?.replace(' ', 'T')))}</td>
+    <td class="pap-acc">
+      <button type="button" class="accion" style="--c:#0b8f88" data-pap="restaurar" title="Restaurar al listado">${ICO_RESTAURAR}<span>Restaurar</span></button>
+      <button type="button" class="accion" style="--c:#d64035" data-pap="eliminar" title="Eliminar definitivamente">${ICO_BORRAR}<span>Eliminar</span></button>
+    </td>
+  </tr>`;
+  }).join('') || '<tr><td colspan="8" class="pap-vacia">🗑 La papelera está vacía.</td></tr>';
+  actualizarBotonesPapelera();
+}
+const seleccionPapelera = () => [...document.querySelectorAll('.pap-sel:checked')].map(c => c.value);
+function actualizarBotonesPapelera() {
+  const sel = seleccionPapelera();
+  const n = sel.length;
+  $('#btn-pap-restaurar').disabled = $('#btn-pap-eliminar').disabled = n === 0;
+  $('#btn-pap-restaurar').querySelector('em').textContent = n;
+  $('#btn-pap-eliminar').querySelector('em').textContent = n;
+  $('#btn-pap-vaciar').disabled = papelera.length === 0;
+  $('#btn-pap-vaciar').querySelector('em').textContent = papelera.length;
+  $('#pap-seleccion').textContent = n ? `${n} de ${papelera.length} seleccionada${n === 1 ? '' : 's'}` : '';
+  document.querySelectorAll('#tabla-papelera tbody tr[data-id]').forEach(tr => tr.classList.toggle('sel', tr.querySelector('.pap-sel').checked));
+  const todas = document.querySelectorAll('.pap-sel');
+  $('#pap-todas').checked = todas.length > 0 && n === todas.length;
+  $('#pap-todas').indeterminate = n > 0 && n < todas.length;
+  // Efecto en el contador de los botones al cambiar
+  document.querySelectorAll('.pap-masivas em').forEach(em => { em.classList.remove('salta'); void em.offsetWidth; em.classList.add('salta'); });
+}
+$('#tabla-papelera').addEventListener('change', e => {
+  if (e.target.id === 'pap-todas') document.querySelectorAll('.pap-sel').forEach(c => { c.checked = e.target.checked; });
+  actualizarBotonesPapelera();
+});
+// Clic en la fila (fuera de los botones) marca o desmarca
+$('#tabla-papelera').addEventListener('click', async e => {
+  const accion = e.target.closest('[data-pap]');
+  const tr = e.target.closest('tr[data-id]');
+  if (!tr) return;
+  if (accion) return accion.dataset.pap === 'restaurar' ? restaurarPapelera([tr.dataset.id]) : eliminarPapelera([tr.dataset.id]);
+  if (!e.target.closest('input, a, button')) { const c = tr.querySelector('.pap-sel'); c.checked = !c.checked; actualizarBotonesPapelera(); }
+});
+async function restaurarPapelera(ids) {
+  const r = await api('/api/papelera/restaurar', { method: 'POST', body: { ids } });
+  flash(`${r.restauradas} licitación(es) restaurada(s) al listado.`);
+  await loadPapelera();
+  firma = '';
+}
+async function eliminarPapelera(ids, todas = false) {
+  const lista = todas ? papelera : papelera.filter(l => ids.includes(l.id));
+  const fav = lista.filter(l => l.favorita).length;
+  const ok = await confirmar({
+    titulo: todas ? '¿Vaciar la papelera?' : lista.length === 1 ? `¿Eliminar definitivamente ${lista[0].id}?` : `¿Eliminar definitivamente ${lista.length} licitaciones?`,
+    html: `<p>Esta acción <b>no se puede deshacer</b>.</p>
+      <ul><li>Se borrarán ${lista.length} licitación(es) de la app${fav ? ` (<b>${fav} con ★</b>)` : ''}, junto con la copia local de sus adjuntos.</li>
+      <li>Los archivos subidos a Google Drive se conservan.</li></ul>`,
+    aceptar: todas ? `Vaciar papelera (${lista.length})` : `Eliminar definitivamente (${lista.length})`,
+  });
+  if (!ok) return;
+  const r = await api('/api/papelera/eliminar', { method: 'POST', body: todas ? { todas: true } : { ids } });
+  flash(`${r.eliminadas} licitación(es) eliminada(s) definitivamente.`);
+  loadPapelera();
+}
+$('#btn-pap-restaurar').addEventListener('click', () => restaurarPapelera(seleccionPapelera()));
+$('#btn-pap-eliminar').addEventListener('click', () => eliminarPapelera(seleccionPapelera()));
+$('#btn-pap-vaciar').addEventListener('click', () => eliminarPapelera([], true));
+
+/* ---------- Diccionario de presupuesto ---------- */
+const ORIGEN_FRASE = { manual: ['Manual', ''], claude: ['Claude', 'info'], gemini: ['Gemini', 'info'] };
+
+async function loadDiccionario() {
+  const filas = await api('/api/diccionario');
+  $('#tabla-dic tbody').innerHTML = filas.map(f => {
+    const [origen, cls] = ORIGEN_FRASE[f.origen] || [f.origen, ''];
+    return `<tr>
+      <td>${esc(f.texto)}</td>
+      <td><span class="badge ${cls}">${esc(origen)}</span></td>
+      <td>${f.licitacion_id ? `<span title="${esc(f.cita || '')}">${esc(f.licitacion_id)}</span>` : '—'}</td>
+      <td>${f.usos}</td>
+      <td>${esc(fmtFecha(f.created_at?.replace(' ', 'T')))}</td>
+      <td><button class="btn sm danger ghost" data-borrar-frase="${f.id}" data-texto="${esc(f.texto)}">Eliminar</button></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6">Todavía no hay frases. Se agregan solas cuando la IA encuentra un presupuesto, o puedes agregarlas tú.</td></tr>';
+}
+$('#dic-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    await api('/api/diccionario', { method: 'POST', body: { texto: $('#dic-texto').value } });
+    $('#dic-texto').value = '';
+    flash('Frase agregada al diccionario.');
+    loadDiccionario();
+  } catch (err) { flash(err.message, true); }
+});
+$('#tabla-dic').addEventListener('click', async e => {
+  const b = e.target.closest('[data-borrar-frase]');
+  if (!b || !confirm(`¿Eliminar «${b.dataset.texto}» del diccionario? La IA no la volverá a agregar.`)) return;
+  await api(`/api/diccionario/${b.dataset.borrarFrase}`, { method: 'DELETE' });
+  flash('Frase eliminada.');
+  loadDiccionario();
+});
+
+/* ---------- Historial de ejecuciones ---------- */
+function duracion(inicio, fin) {
+  if (!fin) return '—';
+  const seg = Math.round((new Date(fin.replace(' ', 'T')) - new Date(inicio.replace(' ', 'T'))) / 1000);
+  if (!(seg >= 0)) return '—';
+  return seg < 60 ? `${seg} s` : seg < 3600 ? `${Math.floor(seg / 60)} min ${seg % 60} s` : `${Math.floor(seg / 3600)} h ${Math.floor(seg % 3600 / 60)} min`;
+}
+
+// Quita los códigos de color de terminal que traen algunos mensajes de error de Playwright
+const sinAnsi = s => String(s ?? '').replace(/\u001b\[[0-9;]*m/g, '');
+const recortar = (s, n) => s.length > n ? s.slice(0, n) + '…' : s;
+
+const ESTADO_EJEC = {
+  ok: ['ok', 'Completada', '<path d="m5 10.5 3.2 3.2L15 7"/>'],
+  error: ['danger', 'Error', '<path d="M10 6v5M10 14h.01"/>'],
+  detenida: ['warn', 'Detenida', '<rect x="6.5" y="6.5" width="7" height="7" rx="1"/>'],
+  interrumpida: ['warn', 'Interrumpida', '<path d="M7 6v8M13 6v8"/>'],
+  corriendo: ['info', 'En curso', '<path d="M7.5 5.5v9l7-4.5z"/>'],
+};
 async function loadEjecuciones() {
   const rows = await api('/api/ejecuciones');
-  const cls = { ok: 'ok', error: 'danger', detenida: 'warn', interrumpida: 'warn', corriendo: 'info' };
-  $('#tabla-ejecuciones tbody').innerHTML = rows.map(r => `<tr>
-    <td>${r.id}</td><td>${esc(r.inicio)}</td><td>${esc(r.fin || '—')}</td>
-    <td><span class="badge ${cls[r.estado] || ''}">${esc(r.estado)}</span></td>
-    <td>${r.resumen ? (r.resumen.error ? esc(r.resumen.error) : `${r.resumen.encontradas} encontradas · ${r.resumen.fichas ?? r.resumen.procesadas} fichas · ${r.resumen.documentos} docs · ${r.resumen.errores} errores${r.resumen.pendientes ? ` · ${r.resumen.pendientes} adjuntos pendientes` : r.resumen.bloqueado ? ' · bloqueado (403)' : ''}`) : '—'}</td>
-    <td><button class="btn sm" data-log="${r.id}">Ver log</button></td>
-  </tr>`).join('') || '<tr><td colspan="6">Sin ejecuciones todavía.</td></tr>';
+  const chip = (n, txt, cls = '') => `<span class="res-chip ${cls}"><b>${n ?? 0}</b> ${txt}</span>`;
+  $('#tabla-ejecuciones tbody').innerHTML = rows.map(r => {
+    const [cls, txt, ico] = ESTADO_EJEC[r.estado] || ['', r.estado, ''];
+    const res = r.resumen ? (r.resumen.error
+      ? `<span class="res-err" title="${esc(sinAnsi(r.resumen.error))}">${esc(recortar(sinAnsi(r.resumen.error).split('\n')[0], 110))}</span>`
+      : [chip(r.resumen.encontradas, 'encontradas'), chip(r.resumen.fichas ?? r.resumen.procesadas, 'fichas'), chip(r.resumen.documentos, 'docs'),
+         r.resumen.errores ? chip(r.resumen.errores, 'errores', 'mal') : '',
+         r.resumen.pendientes ? chip(r.resumen.pendientes, 'adjuntos pendientes', 'aviso') : r.resumen.bloqueado ? '<span class="res-chip mal">bloqueado (403)</span>' : ''].join(''))
+      : '<span class="muted">—</span>';
+    return `<tr>
+      <td class="h-num">${r.id}</td>
+      <td><b>${esc(fmtFecha(r.inicio?.replace(' ', 'T')))}</b></td>
+      <td>${r.estado === 'corriendo' ? 'en curso' : duracion(r.inicio, r.fin)}</td>
+      <td><span class="badge est ${cls}"><svg viewBox="0 0 20 20" aria-hidden="true">${ico}</svg>${esc(txt)}</span></td>
+      <td class="h-res"><div class="res-wrap">${res}</div></td>
+      <td>${r.estado === 'corriendo' ? '' : `<button class="accion" style="--c:#475569" data-log="${r.id}"><svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h8"/></svg><span>Ver log</span></button>`}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="muted">Sin ejecuciones todavía.</td></tr>';
+  ultimaEjecucion = rows.find(r => r.estado !== 'corriendo') || null;
+  renderRunStats({ corriendo, resumen: null });
+  const oks = rows.filter(r => r.estado === 'ok').length;
+  $('#hist-resumen').textContent = rows.length ? `${rows.length} ejecuciones · ${oks} completadas` : '';
 }
+// "Ver log" despliega el log de esa ejecución en una fila bajo ella; un segundo clic lo oculta.
 $('#tabla-ejecuciones').addEventListener('click', async e => {
   const b = e.target.closest('[data-log]');
   if (!b) return;
-  const el = $('#hist-log');
-  el.textContent = await api(`/api/ejecuciones/${b.dataset.log}/log`);
-  el.hidden = false;
+  const fila = b.closest('tr');
+  const abierta = fila.nextElementSibling?.classList.contains('log-row') ? fila.nextElementSibling : null;
+  const etiqueta = b.querySelector('span') || b;
+  if (abierta) { etiqueta.textContent = 'Ver log'; b.classList.remove('activo'); await plegar(abierta.querySelector('.livelog'), false, 200); abierta.remove(); return; }
+  const texto = await api(`/api/ejecuciones/${b.dataset.log}/log`);
+  fila.insertAdjacentHTML('afterend', `<tr class="log-row"><td colspan="6"><pre class="livelog">${esc(sinAnsi(texto) || 'Sin log.')}</pre></td></tr>`);
+  etiqueta.textContent = 'Ocultar log'; b.classList.add('activo');
+  plegar(fila.nextElementSibling.querySelector('.livelog'), true);
 });
+
+// <details> con despliegue animado (p. ej. "Otros montos encontrados")
+document.addEventListener('click', async e => {
+  const sum = e.target.closest('details > summary');
+  if (!sum || sinMovimiento.matches) return;
+  const det = sum.parentElement;
+  const cuerpo = [...det.children].filter(c => c !== sum);
+  if (!cuerpo.length) return;
+  e.preventDefault();
+  if (det.open) {
+    await Promise.all(cuerpo.map(c => plegar(c, false, 180)));
+    det.open = false;
+  } else {
+    det.open = true;
+    cuerpo.forEach(c => plegar(c, true, 220));
+  }
+});
+
+/* ---------- Paneles del Buscador: mover (arrastrar), ancho completo/medio y alto ajustable ---------- */
+const LAYOUT_KEY = 'layoutBuscador';
+function guardarLayout() {
+  const panels = [...document.querySelectorAll('#bus-layout > .bus-panel')];
+  const datos = panels.map(p => ({ id: p.dataset.panel, ancho: p.classList.contains('ancho'), alto: p.style.height || '' }));
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(datos)); } catch {}
+}
+function aplicarLayout() {
+  let datos;
+  try { datos = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null'); } catch {}
+  const cont = $('#bus-layout');
+  if (!Array.isArray(datos)) return;
+  for (const d of datos) {
+    const p = cont.querySelector(`[data-panel="${d.id}"]`);
+    if (!p) continue;
+    cont.appendChild(p);
+    p.classList.toggle('ancho', Boolean(d.ancho));
+    p.style.height = d.alto || '';
+  }
+}
+// Anima los paneles que cambian de lugar (FLIP)
+function conAnimacion(cambio) {
+  const panels = [...document.querySelectorAll('#bus-layout > .bus-panel:not(.arrastrando)')];
+  const antes = new Map(panels.map(p => [p, p.getBoundingClientRect()]));
+  cambio();
+  if (sinMovimiento.matches) return;
+  for (const p of panels) {
+    const a = antes.get(p), d = p.getBoundingClientRect();
+    const dx = a.left - d.left, dy = a.top - d.top;
+    if (dx || dy) p.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2, .7, .2, 1)' });
+  }
+}
+function iniciarPaneles() {
+  const cont = $('#bus-layout');
+  aplicarLayout();
+  // Agregar el tirador de alto a cada panel
+  cont.querySelectorAll('.bus-panel').forEach(p => p.insertAdjacentHTML('beforeend', '<span class="pt-resize" title="Arrastra para cambiar el alto" aria-hidden="true"></span>'));
+
+  cont.addEventListener('click', e => {
+    const b = e.target.closest('.pt-ancho');
+    if (!b) return;
+    const p = b.closest('.bus-panel');
+    conAnimacion(() => p.classList.toggle('ancho'));
+    guardarLayout();
+  });
+  // Doble clic en el tirador de alto: vuelve al alto automático
+  cont.addEventListener('dblclick', e => {
+    const r = e.target.closest('.pt-resize');
+    if (r) { r.closest('.bus-panel').style.height = ''; guardarLayout(); }
+  });
+
+  cont.addEventListener('pointerdown', e => {
+    const grip = e.target.closest('.pt-grip');
+    const rs = e.target.closest('.pt-resize');
+    if (rs) return redimensionar(e, rs.closest('.bus-panel'));
+    if (!grip || e.button !== 0) return;
+    e.preventDefault();
+    const panel = grip.closest('.bus-panel');
+    const r = panel.getBoundingClientRect();
+    // Mientras se arrastra, el panel se reduce a una tarjeta manejable que sigue al puntero
+    const w = Math.min(r.width, 560), h = Math.min(r.height, 380);
+    const dx = (e.clientX - r.left) * w / r.width, dy = Math.min(e.clientY - r.top, h - 24);
+    const hueco = document.createElement('div');
+    hueco.className = 'bus-hueco' + (panel.classList.contains('ancho') ? ' ancho' : '');
+    hueco.style.height = `${r.height}px`;
+    panel.after(hueco);
+    const altoPrevio = panel.style.height;   // alto elegido por el usuario (o automático)
+    Object.assign(panel.style, { width: `${w}px`, height: `${h}px`, left: `${e.clientX - dx}px`, top: `${e.clientY - dy}px` });
+    panel.classList.add('arrastrando');
+    document.body.classList.add('moviendo-panel');
+    const mover = ev => {
+      panel.style.left = `${ev.clientX - dx}px`;
+      panel.style.top = `${ev.clientY - dy}px`;
+      // Panel bajo el puntero: el hueco se mueve antes o después de él
+      const otro = [...cont.querySelectorAll('.bus-panel:not(.arrastrando)')].find(p => {
+        const b = p.getBoundingClientRect();
+        return ev.clientX >= b.left && ev.clientX <= b.right && ev.clientY >= b.top && ev.clientY <= b.bottom;
+      });
+      if (!otro) return;
+      const b = otro.getBoundingClientRect();
+      const antes = otro.classList.contains('ancho') || hueco.classList.contains('ancho')
+        ? ev.clientY < b.top + b.height / 2 : ev.clientX < b.left + b.width / 2;
+      const destino = antes ? otro : otro.nextSibling;
+      if (destino !== hueco && destino !== hueco.nextSibling) conAnimacion(() => cont.insertBefore(hueco, destino));
+      // Desplaza la página si el panel se acerca a los bordes de la ventana
+      if (ev.clientY < 80) scrollBy(0, -12); else if (ev.clientY > innerHeight - 60) scrollBy(0, 12);
+    };
+    const soltar = () => {
+      removeEventListener('pointermove', mover);
+      removeEventListener('pointerup', soltar);
+      const destino = hueco.getBoundingClientRect();
+      const fin = () => {
+        panel.classList.remove('arrastrando');
+        document.body.classList.remove('moviendo-panel');
+        Object.assign(panel.style, { width: '', left: '', top: '', height: altoPrevio });
+        hueco.replaceWith(panel);
+        guardarLayout();
+      };
+      if (sinMovimiento.matches) return fin();
+      panel.style.transition = 'left .2s ease, top .2s ease, width .2s ease, height .2s ease, transform .2s ease';
+      Object.assign(panel.style, { left: `${destino.left}px`, top: `${destino.top}px`, width: `${destino.width}px`, height: `${Math.min(destino.height, innerHeight)}px` });
+      setTimeout(() => { panel.style.transition = ''; fin(); }, 200);
+    };
+    addEventListener('pointermove', mover);
+    addEventListener('pointerup', soltar);
+  });
+}
+function redimensionar(e, panel) {
+  e.preventDefault();
+  const y0 = e.clientY, h0 = panel.getBoundingClientRect().height;
+  panel.classList.add('redimensionando');
+  const mover = ev => { panel.style.height = `${Math.max(180, h0 + ev.clientY - y0)}px`; };
+  const soltar = () => {
+    removeEventListener('pointermove', mover); removeEventListener('pointerup', soltar);
+    panel.classList.remove('redimensionando');
+    guardarLayout();
+  };
+  addEventListener('pointermove', mover);
+  addEventListener('pointerup', soltar);
+}
+
+// El robot del panel de ejecución es el mismo dibujo del encabezado, más grande
+(() => {
+  const bot = $('#run-bot').cloneNode(true);
+  bot.removeAttribute('id');
+  bot.classList.add('bot-grande');
+  $('#run-ico').appendChild(bot);
+})();
+iniciarPaneles();
+
+/* ---------- Menú de usuario ---------- */
+function cerrarMenuUsuario() {
+  const m = document.getElementById('usr-menu');
+  if (!m || m.hidden) return;
+  m.hidden = true;
+  $('#usr-btn').setAttribute('aria-expanded', 'false');
+}
+$('#usr-btn').addEventListener('click', e => {
+  e.stopPropagation();
+  const m = $('#usr-menu');
+  m.hidden = !m.hidden;
+  $('#usr-btn').setAttribute('aria-expanded', String(!m.hidden));
+});
+document.addEventListener('click', e => { if (!e.target.closest('.usr')) cerrarMenuUsuario(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarMenuUsuario(); });
+$('#usr-salir').addEventListener('click', async () => {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  location.href = '/login';
+});
+$('#usr-clave').addEventListener('click', () => {
+  cerrarMenuUsuario();
+  $('#f-clave').reset(); $('#c-error').hidden = true;
+  $('#dlg-clave').showModal();
+});
+$('#c-cancelar').addEventListener('click', () => $('#dlg-clave').close());
+$('#f-clave').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = m => { $('#c-error').textContent = m; $('#c-error').hidden = !m; };
+  if ($('#c-nueva').value !== $('#c-nueva2').value) return err('Las contraseñas nuevas no coinciden.');
+  try {
+    await api('/api/auth/clave', { method: 'POST', body: { actual: $('#c-actual').value, nueva: $('#c-nueva').value } });
+    $('#c-cancelar').hidden = false; $('#c-obligatoria').hidden = true;
+    $('#dlg-clave').close();
+    flash('Contraseña actualizada.');
+  } catch (ex) { err(ex.message); }
+});
+/* ---------- Administración de usuarios ---------- */
+let usuariosData = { usuarios: [], roles: {}, yo: null };
+let usuarioEditando = null;
+const iniciales = t => String(t || '?').split(/\s+/).map(p => p[0]).join('').slice(0, 2).toUpperCase();
+const ICO_EDITAR = '<svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 13.5V16h2.5l8-8L12 5.5zM12 5.5l2.5 2.5"/></svg>';
+const ICO_LLAVE = '<svg class="ico-linea" viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="11" r="3.5"/><path d="M9.5 8.5 16 2M13.5 4.5l2 2"/></svg>';
+
+async function loadUsuarios() {
+  if (!document.body.classList.contains('es-admin')) return;
+  usuariosData = await api('/api/usuarios');
+  const { usuarios, roles, yo } = usuariosData;
+  const activos = usuarios.filter(u => u.activo).length;
+  const plan = planData?.plan;
+  $('#usr-resumen').textContent = `${usuarios.length} usuario${usuarios.length === 1 ? '' : 's'} · ${activos} activo${activos === 1 ? '' : 's'}`
+    + (plan ? ` · plan ${plan.nombre}: ${plan.usuarios == null ? 'usuarios ilimitados' : `hasta ${plan.usuarios}`}` : '');
+  $('#tabla-usuarios tbody').innerHTML = usuarios.map(u => `<tr data-id="${u.id}" class="${u.activo ? '' : 'inactivo'}">
+    <td><div class="usr-celda"><span class="usr-avatar ${u.rol === 'admin' ? '' : 'normal'}">${esc(iniciales(u.nombre || u.usuario))}</span>
+      <div><b>${esc(u.nombre || u.usuario)}${u.id === yo ? ' <span class="pill info">Tú</span>' : ''}</b>
+      <small>@${esc(u.usuario)}${u.email ? ` · ${esc(u.email)}` : ''}</small></div></div></td>
+    <td><span class="pill ${u.rol === 'admin' ? 'warn' : ''}">${esc(roles[u.rol] || u.rol)}</span></td>
+    <td>${u.activo ? '<span class="pill ok">Activo</span>' : '<span class="pill danger">Desactivado</span>'}${u.debe_cambiar ? ' <span class="pill" title="Debe cambiar su contraseña temporal">Clave temporal</span>' : ''}</td>
+    <td>${u.ultimo_acceso ? esc(fmtFecha(u.ultimo_acceso.replace(' ', 'T'))) : '<span class="muted">Nunca</span>'}</td>
+    <td class="pap-acc">
+      <button type="button" class="accion" style="--c:#2563eb" data-usr="editar" title="Editar">${ICO_EDITAR}<span>Editar</span></button>
+      <button type="button" class="accion" style="--c:#7c3aed" data-usr="clave" title="Restablecer contraseña">${ICO_LLAVE}<span>Clave</span></button>
+      ${u.id === yo ? '' : `<button type="button" class="accion" style="--c:${u.activo ? '#d97706' : '#0b8f88'}" data-usr="activo"><span>${u.activo ? 'Desactivar' : 'Activar'}</span></button>
+      <button type="button" class="accion" style="--c:#d64035" data-usr="eliminar" title="Eliminar">${ICO_BORRAR}</button>`}
+    </td></tr>`).join('');
+}
+function abrirDialogoUsuario(u = null) {
+  usuarioEditando = u;
+  $('#f-usuario').reset();
+  $('#u-error').hidden = true;
+  $('#u-titulo').textContent = u ? `Editar ${u.nombre || u.usuario}` : 'Nuevo usuario';
+  $('#u-guardar span').textContent = u ? 'Guardar cambios' : 'Crear usuario';
+  $('#u-usuario').disabled = Boolean(u);
+  $('#u-nota').hidden = Boolean(u);
+  if (u) { $('#u-nombre').value = u.nombre || ''; $('#u-usuario').value = u.usuario; $('#u-email').value = u.email || ''; $('#u-rol').value = u.rol; }
+  $('#dlg-usuario').showModal();
+}
+function mostrarTemporal(titulo, msg, clave) {
+  $('#t-titulo').textContent = titulo;
+  $('#t-msg').innerHTML = msg;
+  $('#t-clave').textContent = clave;
+  $('#t-copiar span').textContent = 'Copiar';
+  $('#dlg-temporal').showModal();
+}
+$('#t-copiar').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#t-clave').textContent); $('#t-copiar span').textContent = '¡Copiada!'; } catch {}
+});
+$('#btn-usr-nuevo').addEventListener('click', () => abrirDialogoUsuario());
+$('#u-cancelar').addEventListener('click', () => $('#dlg-usuario').close());
+$('#f-usuario').addEventListener('submit', async e => {
+  e.preventDefault();
+  const datos = { nombre: $('#u-nombre').value, email: $('#u-email').value, rol: $('#u-rol').value };
+  try {
+    if (usuarioEditando) {
+      await api(`/api/usuarios/${usuarioEditando.id}`, { method: 'PATCH', body: datos });
+      $('#dlg-usuario').close();
+      flash('Usuario actualizado.');
+    } else {
+      const r = await api('/api/usuarios', { method: 'POST', body: { ...datos, usuario: $('#u-usuario').value } });
+      $('#dlg-usuario').close();
+      mostrarTemporal('Usuario creado', `Entrega a <b>${esc(datos.nombre)}</b> (usuario <b>${esc($('#u-usuario').value)}</b>) esta contraseña temporal:`, r.claveTemporal);
+    }
+    loadUsuarios(); loadPlan();
+  } catch (err) { $('#u-error').textContent = err.message; $('#u-error').hidden = false; }
+});
+$('#tabla-usuarios').addEventListener('click', async e => {
+  const b = e.target.closest('[data-usr]');
+  if (!b) return;
+  const u = usuariosData.usuarios.find(x => x.id === Number(b.closest('tr').dataset.id));
+  const nombre = esc(u.nombre || u.usuario);
+  try {
+    if (b.dataset.usr === 'editar') return abrirDialogoUsuario(u);
+    if (b.dataset.usr === 'clave') {
+      const ok = await confirmar({ titulo: `¿Restablecer la contraseña de ${u.nombre || u.usuario}?`, tipo: 'aviso', aceptar: 'Restablecer',
+        html: '<ul><li>Se generará una contraseña temporal y se cerrarán sus sesiones abiertas.</li><li>Al ingresar deberá cambiarla.</li></ul>' });
+      if (!ok) return;
+      const r = await api(`/api/usuarios/${u.id}/restablecer`, { method: 'POST' });
+      mostrarTemporal('Contraseña restablecida', `Nueva contraseña temporal para <b>${nombre}</b>:`, r.claveTemporal);
+    } else if (b.dataset.usr === 'activo') {
+      if (u.activo) {
+        const ok = await confirmar({ titulo: `¿Desactivar a ${u.nombre || u.usuario}?`, tipo: 'aviso', aceptar: 'Desactivar',
+          html: '<ul><li>No podrá ingresar y se cerrarán sus sesiones abiertas.</li><li>Puedes volver a activarlo cuando quieras.</li></ul>' });
+        if (!ok) return;
+      }
+      await api(`/api/usuarios/${u.id}`, { method: 'PATCH', body: { activo: !u.activo } });
+      flash(u.activo ? 'Usuario desactivado.' : 'Usuario activado.');
+    } else if (b.dataset.usr === 'eliminar') {
+      const ok = await confirmar({ titulo: `¿Eliminar a ${u.nombre || u.usuario}?`, aceptar: 'Eliminar usuario',
+        html: '<p>Esta acción <b>no se puede deshacer</b>. Si solo quieres impedir su acceso, usa <b>Desactivar</b>.</p>' });
+      if (!ok) return;
+      await api(`/api/usuarios/${u.id}`, { method: 'DELETE' });
+      flash('Usuario eliminado.');
+    }
+    loadUsuarios(); loadPlan();
+  } catch (err) { flash(err.message, true); }
+});
+
+/* ---------- Panel del propietario: empresas clientes ---------- */
+let miOrg = null;
+const esPropietario = () => document.body.classList.contains('es-propietario');
+let empresasData = null;
+let empresaEditando = null;
+async function loadEmpresas() {
+  if (!esPropietario()) return;
+  empresasData = await api('/api/empresas');
+  const { empresas, planes, estados } = empresasData;
+  const activas = empresas.filter(e => ['activa', 'prueba'].includes(e.plan_estado));
+  const ingreso = empresas.filter(e => e.plan_estado === 'activa').reduce((n, e) => n + (planes[e.plan]?.precio || 0), 0);
+  $('#emp-resumen').textContent = `${empresas.length} empresa${empresas.length === 1 ? '' : 's'} · ${activas.length} con acceso`;
+  const kpi = (n, t) => `<div class="rs"><b>${n}</b><span>${t}</span></div>`;
+  $('#emp-kpis').innerHTML = [
+    kpi(empresas.filter(e => e.plan_estado === 'activa').length, 'activas (pagando)'),
+    kpi(empresas.filter(e => e.plan_estado === 'prueba').length, 'en prueba'),
+    kpi(empresas.filter(e => ['vencida', 'suspendida', 'cancelada'].includes(e.plan_estado)).length, 'sin acceso / vencidas'),
+    kpi(fmtCLP(ingreso), 'ingreso mensual estimado'),
+    kpi(empresas.reduce((n, e) => n + e.ia24h, 0), 'consultas IA (24 h)'),
+  ].join('');
+  const clsEstado = { activa: 'ok', prueba: 'info', vencida: 'warn', cancelada: 'danger', suspendida: 'danger' };
+  $('#tabla-empresas tbody').innerHTML = empresas.map(e => `<tr data-id="${e.id}">
+    <td><div class="usr-celda"><span class="usr-avatar ${e.id === miOrg ? '' : 'normal'}">${esc(iniciales(e.nombre))}</span>
+      <div><b>${esc(e.nombre)}${e.id === miOrg ? ' <span class="pill info">Tu empresa</span>' : ''}</b><small>${esc([e.rut, e.email].filter(Boolean).join(' · ') || `#${e.id}`)}</small></div></div></td>
+    <td><span class="pill">${esc(planes[e.plan]?.nombre || e.plan)}</span></td>
+    <td><span class="pill ${clsEstado[e.plan_estado] || ''}">${esc(estados[e.plan_estado] || e.plan_estado)}</span></td>
+    <td>${e.plan_vence ? esc(fmtFecha(e.plan_vence)) : '<span class="muted">—</span>'}</td>
+    <td>${e.usuarios}${planes[e.plan]?.usuarios != null ? `<span class="muted"> / ${planes[e.plan].usuarios}</span>` : ''}</td>
+    <td>${e.licitaciones}</td>
+    <td>${e.ia24h}${planes[e.plan]?.iaDia != null ? `<span class="muted"> / ${planes[e.plan].iaDia}</span>` : ''}</td>
+    <td>${e.ultimo_acceso ? esc(fmtFecha(e.ultimo_acceso.replace(' ', 'T'))) : '<span class="muted">Nunca</span>'}</td>
+    <td class="pap-acc">
+      <button type="button" class="accion" style="--c:#2563eb" data-emp="editar">${ICO_EDITAR}<span>Editar</span></button>
+      ${e.id === miOrg ? '' : e.plan_estado === 'suspendida'
+        ? '<button type="button" class="accion" style="--c:#0b8f88" data-emp="reactivar"><span>Reactivar</span></button>'
+        : '<button type="button" class="accion" style="--c:#d97706" data-emp="suspender"><span>Suspender</span></button>'}
+    </td></tr>`).join('');
+}
+function abrirDialogoEmpresa(e = null) {
+  empresaEditando = e;
+  const { planes, estados } = empresasData;
+  $('#f-empresa').reset();
+  $('#e-error').hidden = true;
+  $('#e-plan').innerHTML = Object.entries(planes).map(([id, p]) => `<option value="${id}">${esc(p.nombre)}${p.precio ? ` · ${fmtCLP(p.precio)}/mes` : ''}</option>`).join('');
+  $('#e-estado').innerHTML = Object.entries(estados).map(([id, t]) => `<option value="${id}">${esc(t)}</option>`).join('');
+  $('#e-titulo').textContent = e ? `Editar ${e.nombre}` : 'Nueva empresa';
+  $('#e-guardar span').textContent = e ? 'Guardar cambios' : 'Crear empresa';
+  $('#e-admin').hidden = Boolean(e);
+  $('#e-adm-usuario').required = !e;
+  if (e) {
+    $('#e-nombre').value = e.nombre; $('#e-rut').value = e.rut || ''; $('#e-email').value = e.email || '';
+    $('#e-plan').value = e.plan; $('#e-estado').value = e.plan_estado; $('#e-vence').value = (e.plan_vence || '').slice(0, 10);
+  } else {
+    $('#e-plan').value = 'pro'; $('#e-estado').value = 'prueba';
+    const d = new Date(Date.now() + 14 * 86400000);
+    $('#e-vence').value = d.toISOString().slice(0, 10);   // prueba de 14 días
+  }
+  $('#dlg-empresa').showModal();
+}
+$('#btn-emp-nueva').addEventListener('click', () => abrirDialogoEmpresa());
+$('#e-cancelar').addEventListener('click', () => $('#dlg-empresa').close());
+$('#f-empresa').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const datos = { nombre: $('#e-nombre').value, rut: $('#e-rut').value, email: $('#e-email').value,
+    plan: $('#e-plan').value, estado: $('#e-estado').value, vence: $('#e-vence').value };
+  try {
+    if (empresaEditando) {
+      await api(`/api/empresas/${empresaEditando.id}`, { method: 'PATCH', body: datos });
+      $('#dlg-empresa').close();
+      flash('Empresa actualizada.');
+    } else {
+      const r = await api('/api/empresas', { method: 'POST', body: { ...datos, adminNombre: $('#e-adm-nombre').value, adminUsuario: $('#e-adm-usuario').value, adminEmail: $('#e-adm-email').value } });
+      $('#dlg-empresa').close();
+      mostrarTemporal('Empresa creada', `Entrega al administrador de <b>${esc(datos.nombre)}</b> (usuario <b>${esc($('#e-adm-usuario').value)}</b>) esta contraseña temporal:`, r.claveTemporal);
+    }
+    loadEmpresas();
+  } catch (err) { $('#e-error').textContent = err.message; $('#e-error').hidden = false; }
+});
+$('#tabla-empresas').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-emp]');
+  if (!b) return;
+  const e = empresasData.empresas.find(x => x.id === Number(b.closest('tr').dataset.id));
+  try {
+    if (b.dataset.emp === 'editar') return abrirDialogoEmpresa(e);
+    if (b.dataset.emp === 'suspender') {
+      const ok = await confirmar({ titulo: `¿Suspender ${e.nombre}?`, tipo: 'aviso', aceptar: 'Suspender',
+        html: '<ul><li>Sus usuarios no podrán ingresar y el bot no ejecutará sus búsquedas.</li><li>Sus datos se conservan; puedes reactivarla cuando quieras.</li></ul>' });
+      if (!ok) return;
+      await api(`/api/empresas/${e.id}`, { method: 'PATCH', body: { estado: 'suspendida' } });
+      flash(`${e.nombre} suspendida.`);
+    } else if (b.dataset.emp === 'reactivar') {
+      await api(`/api/empresas/${e.id}`, { method: 'PATCH', body: { estado: 'activa' } });
+      flash(`${e.nombre} reactivada.`);
+    }
+    loadEmpresas();
+  } catch (err) { flash(err.message, true); }
+});
+
+/* ---------- Plan y suscripción ---------- */
+let planData = null;
+const fmtCLP = n => n == null ? 'A convenir' : `$${Number(n).toLocaleString('es-CL')}`;
+async function loadPlan() {
+  if (!document.body.classList.contains('es-admin')) return;
+  planData = await api('/api/plan');
+  const { plan, planes, estados, uso } = planData;
+  const barra = (usado, limite, txt) => {
+    const pct = limite ? Math.min(100, Math.round(usado / limite * 100)) : 0;
+    return `<div class="plan-uso"><div class="pu-txt"><span>${txt}</span><b>${usado}${limite == null ? ' <small>/ ilimitado</small>' : ` <small>/ ${limite}</small>`}</b></div>
+      <div class="iac-barra ${pct >= 100 ? 'lleno' : pct >= 80 ? 'alto' : ''}"><i style="width:${limite == null ? 100 : pct}%"></i></div></div>`;
+  };
+  $('#plan-actual').innerHTML = `<div class="plan-actual">
+    <div class="pa-nombre"><small>Plan actual</small><b>${esc(plan.nombre)}</b>
+      <span class="pill ${plan.estado === 'activa' ? 'ok' : plan.estado === 'prueba' ? 'info' : 'danger'}">${esc(estados[plan.estado])}</span>
+      ${plan.vence ? `<small>Renueva el ${esc(fmtFecha(plan.vence))}</small>` : ''}</div>
+    <div class="pa-usos">${barra(uso.usuarios, plan.usuarios, 'Usuarios activos')}${barra(uso.palabras, plan.palabras, 'Palabras clave')}
+      <div class="plan-uso"><div class="pu-txt"><span>Consultas de IA por día</span><b>${plan.iaDia == null ? 'ilimitadas' : `hasta ${plan.iaDia}`}</b></div></div></div>
+  </div>`;
+  $('#planes').innerHTML = Object.entries(planes).map(([id, p]) => `<div class="plan-card ${id === plan.id ? 'actual' : ''}">
+    ${id === plan.id ? '<span class="pc-actual">Plan actual</span>' : ''}
+    <h3>${esc(p.nombre)}</h3>
+    <div class="pc-precio">${fmtCLP(p.precio)}${p.precio != null ? '<small> / mes</small>' : ''}</div>
+    <p class="hint">${esc(p.descripcion)}</p>
+    <ul>
+      <li>${p.usuarios == null ? 'Usuarios ilimitados' : `Hasta ${p.usuarios} usuario${p.usuarios === 1 ? '' : 's'}`}</li>
+      <li>${p.palabras == null ? 'Palabras clave ilimitadas' : `Hasta ${p.palabras} palabras clave`}</li>
+      <li>${p.iaDia == null ? 'IA sin límite diario' : `${p.iaDia} consultas de IA al día`}</li>
+      <li>${p.drive ? 'Respaldo en Google Drive' : '<span class="muted">Sin Google Drive</span>'}</li>
+    </ul>
+    ${id === plan.id ? '' : esPropietario()
+      ? `<button type="button" class="accion" style="--c:var(--primary)" data-plan="${id}"><span>Cambiar a ${esc(p.nombre)}</span></button>`
+      : '<span class="pc-pronto">Pago en línea próximamente</span>'}
+  </div>`).join('');
+}
+$('#planes').addEventListener('click', async e => {
+  const b = e.target.closest('[data-plan]');
+  if (!b) return;
+  const p = planData.planes[b.dataset.plan];
+  const ok = await confirmar({ titulo: `¿Cambiar al plan ${p.nombre}?`, tipo: 'ok', aceptar: 'Cambiar plan',
+    html: '<p>Los nuevos límites se aplican de inmediato. Lo que ya existe se conserva, pero no podrás agregar más usuarios ni palabras clave por sobre el límite.</p><p class="hint">El cobro aún no está conectado a una pasarela de pago.</p>' });
+  if (!ok) return;
+  try { await api(`/api/empresas/${miOrg}`, { method: 'PATCH', body: { plan: b.dataset.plan } }); flash(`Plan cambiado a ${p.nombre}.`); loadPlan(); loadUsuarios(); }
+  catch (err) { flash(err.message, true); }
+});
+
+(async () => {
+  try {
+    const u = await api('/api/auth/yo');
+    document.body.classList.toggle('es-admin', u.rol === 'admin');
+    document.body.classList.toggle('es-propietario', Boolean(u.es_propietario));
+    miOrg = u.org_id;
+    $('#usr-org').textContent = u.org_nombre || '';
+    $('#usr-rol').textContent = u.rol === 'admin' ? 'Administrador' : 'Usuario';
+    if (location.hash.startsWith('#config') || location.hash.startsWith('#empresas')) showTab();
+    // Contraseña temporal: hay que cambiarla antes de seguir
+    if (u.debe_cambiar) {
+      $('#f-clave').reset();
+      $('#c-obligatoria').hidden = false;
+      $('#c-cancelar').hidden = true;
+      $('#dlg-clave').addEventListener('cancel', ev => { if (!$('#c-cancelar').hidden) return; ev.preventDefault(); });
+      $('#dlg-clave').showModal();
+    }
+    const ini = iniciales(u.nombre || u.usuario);
+    $('#usr-avatar').textContent = $('#usr-avatar2').textContent = ini;
+    $('#usr-nombre').textContent = u.nombre || u.usuario;
+    $('#usr-usuario').textContent = '@' + u.usuario;
+    $('#usr-btn').title = `${u.nombre || u.usuario} · cuenta`;
+  } catch { /* sin sesión: api() ya redirige al acceso */ }
+})();
 
 showTab();
 pollRun();

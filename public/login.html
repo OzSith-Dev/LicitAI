@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LicitAI · Acceso</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" type="image/png" href="img/logo-claro-icono.png">
+  <script>
+    try { const t = localStorage.getItem('tema'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="login-body">
+  <!-- Fondo de marca animado -->
+  <div class="login-fondo" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+
+  <main class="login-centro">
+    <header class="login-cabecera">
+      <div class="login-bot" aria-hidden="true">
+        <svg viewBox="0 0 40 40">
+          <rect x="19" y="6" width="2" height="6"/><circle class="luz" cx="20" cy="5" r="3.2"/>
+          <rect x="3.5" y="18" width="5" height="11" rx="2.5"/><rect x="31.5" y="18" width="5" height="11" rx="2.5"/>
+          <ellipse cx="20" cy="24" rx="13.5" ry="12.5"/>
+          <rect class="visor" x="10" y="18.5" width="20" height="10.5" rx="5.25"/>
+          <circle cx="15.6" cy="23.75" r="2.4"/><circle cx="24.4" cy="23.75" r="2.4"/>
+        </svg>
+      </div>
+      <img class="login-logo" src="img/logo-oscuro.png" alt="LicitAI" width="190" height="50">
+      <p>Encuentra, analiza y prioriza licitaciones de Mercado Público</p>
+    </header>
+
+    <form id="f-login" class="login-form" hidden>
+      <h2>Iniciar sesión</h2>
+      <p class="hint">Ingresa con tu usuario para continuar.</p>
+      <label>Usuario
+        <input id="l-usuario" autocomplete="username" required autofocus>
+      </label>
+      <label>Contraseña
+        <span class="clave"><input id="l-clave" type="password" autocomplete="current-password" required>
+        <button type="button" class="ver-clave" aria-label="Mostrar contraseña" title="Mostrar contraseña"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/></svg></button></span>
+      </label>
+      <label class="check"><input type="checkbox" id="l-recordar" checked> Mantener la sesión iniciada (30 días)</label>
+      <p class="login-error" id="l-error" role="alert" hidden></p>
+      <button class="accion grande solido login-btn" type="submit"><span>Ingresar</span></button>
+    </form>
+
+    <form id="f-registro" class="login-form" hidden>
+      <h2>Configura el acceso</h2>
+      <p class="hint">Es la primera vez que se abre LicitAI. Crea la cuenta de administrador.</p>
+      <label>Nombre
+        <input id="r-nombre" autocomplete="name" placeholder="Tu nombre">
+      </label>
+      <label>Usuario
+        <input id="r-usuario" autocomplete="username" required placeholder="p. ej. admin o tu correo">
+      </label>
+      <label>Contraseña
+        <span class="clave"><input id="r-clave" type="password" autocomplete="new-password" required minlength="8" placeholder="Mínimo 8 caracteres">
+        <button type="button" class="ver-clave" aria-label="Mostrar contraseña" title="Mostrar contraseña"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/></svg></button></span>
+      </label>
+      <label>Repetir contraseña
+        <input id="r-clave2" type="password" autocomplete="new-password" required minlength="8">
+      </label>
+      <p class="login-error" id="r-error" role="alert" hidden></p>
+      <button class="accion grande solido login-btn" type="submit"><span>Crear cuenta e ingresar</span></button>
+    </form>
+
+    <ul class="login-puntos">
+      <li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg>Búsqueda automática</li>
+      <li><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="5" width="15" height="10" rx="2"/><circle cx="10" cy="10" r="2.2"/></svg>Presupuesto con IA</li>
+      <li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.6 1.6"/></svg>Alertas de cierre</li>
+    </ul>
+    <p class="login-pie">© LicitAI · Licitaciones de Mercado Público</p>
+  </main>
+  <script src="login.js"></script>
+</body>
+</html>

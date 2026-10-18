@@ -19,6 +19,24 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const ESTADO_PUBLICADA = '5';
 const ORDEN_ULTIMAS_PUBLICADAS = '3';
 const POR_PAGINA = 10;
+const MAX_PAGINAS = 40;   // tope de páginas revisadas por palabra clave (400 resultados)
+
+/* Palabras clave: el buscador del sitio trae las licitaciones que tengan CUALQUIERA de las palabras (con
+   "de" en la búsqueda trae casi todas). Por eso se le piden solo las palabras con significado y el bot
+   se queda con las que tienen TODAS en el nombre o la descripción, sin importar tildes, mayúsculas,
+   orden ni plurales simples ("caminos" encuentra "camino"). */
+const VACIAS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'e', 'o', 'u', 'a', 'al', 'en', 'para', 'por', 'con',
+  'sin', 'un', 'una', 'unos', 'unas', 'que', 'se', 'su', 'sus', 'lo', 'le', 'les', 'sobre', 'entre', 'hasta', 'desde']);
+const normalizar = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export function terminosDe(keyword) {
+  const palabras = normalizar(keyword).split(/[^a-z0-9ñ]+/).filter(p => p && !VACIAS.has(p));
+  return palabras.length ? palabras : normalizar(keyword).split(/\s+/).filter(Boolean);
+}
+const raiz = p => p.length > 4 ? p.replace(/(es|s)$/, '') : p;
+const cumple = (terminos, it) => {
+  const texto = normalizar(`${it.nombre} ${it.descripcion}`);
+  return terminos.every(t => texto.includes(raiz(t)));
+};
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Pausa al azar entre `min` y `max` segundos, como haría una persona; devuelve los segundos esperados.
@@ -316,17 +334,21 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
     for (const kw of keywords) {
       if (shouldStop()) break;
       // La paginación del buscador empieza en 1 (pedir la 0 devuelve lo mismo que la 1).
-      let pagina = 1, total = 0;
+      let pagina = 1, total = 0, revisados = 0;
       const vistos = new Set();
-      while (vistos.size < maxPorKeyword) {
-        const r = await buscar(frame, kw, pagina);
+      const revisadosIds = new Set();
+      const terminos = terminosDe(kw);
+      while (vistos.size < maxPorKeyword && pagina <= MAX_PAGINAS) {
+        const r = await buscar(frame, terminos.join(' '), pagina);
         total = r.total;
         let nuevos = 0;
         for (const it of r.items) {
           if (vistos.size >= maxPorKeyword) break;
-          if (!it.id || vistos.has(it.id) || !/publicada/i.test(it.estado)) continue;
-          vistos.add(it.id);
+          if (!it.id || revisadosIds.has(it.id)) continue;
+          revisadosIds.add(it.id);
           nuevos++;
+          if (!/publicada/i.test(it.estado) || !cumple(terminos, it)) continue;
+          vistos.add(it.id);
           if (estaEnPapelera(it.id)) {
             if (!omitidas.has(it.id)) log(`⊘ ${it.id} omitida: está en la papelera (restáurala para volver a procesarla)`);
             omitidas.add(it.id);
@@ -342,7 +364,8 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
         pagina++;
         await pausaAleatoria(espera);
       }
-      log(`"${kw}": ${vistos.size} licitaciones publicadas (de ${total} resultados)`);
+      revisados = revisadosIds.size;
+      log(`"${kw}": ${vistos.size} licitaciones publicadas con todas las palabras (${terminos.join(' + ')}; revisadas ${revisados} de ${total} resultados)`);
       registrarProcesoBusqueda(kw, vistos.size);
     }
     resumen.encontradas = porId.size;

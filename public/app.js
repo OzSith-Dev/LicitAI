@@ -566,16 +566,16 @@ function detalleHtml(l) {
       ${detalle.length ? `<div class="caja detalle"><h4>Ficha</h4><table>${detalle.map(([k, v]) => fuente?.tipo === 'ficha' && fuente.campo === k
         ? `<tr class="es-fuente" data-fuente><td>${esc(k)} <span class="fuente-tag">$ Origen</span></td><td>${esc(v)}</td></tr>`
         : `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></div>` : ''}
-      <div class="det-links">
-        ${fichaUrl ? `<a class="accion" style="--c:var(--accion)" href="${esc(fichaUrl)}" target="_blank" rel="noopener">${ICO_EXTERNO}<span>Ver en Mercado Público</span></a>` : ''}
-        ${l.drive_folder_url ? `<a class="accion" style="--c:#2b6cd4" href="${esc(l.drive_folder_url)}" target="_blank" rel="noopener" title="Abrir la carpeta en Google Drive (navegador)">${ICO_CARPETA}<span>Carpeta en Drive</span></a>` : ''}
-      </div>
     </div>
     <div class="det-col">
       ${pptoDetalle(l)}
       <div class="caja docs"><h4>Documentos (${l.documentos.length})</h4>
         ${l.documentos.length ? l.documentos.map(d => docRow(d, fuente, l.drive_folder_url)).join('') : '<div class="doc"><span></span><div class="doc-sub">Sin documentos descargados</div></div>'}
       </div>
+    </div>
+    <div class="det-links">
+      ${fichaUrl ? `<a class="accion" style="--c:var(--accion)" href="${esc(fichaUrl)}" target="_blank" rel="noopener">${ICO_EXTERNO}<span>Ver en Mercado Público</span></a>` : ''}
+      ${l.drive_folder_url ? `<a class="accion" style="--c:#2b6cd4" href="${esc(l.drive_folder_url)}" target="_blank" rel="noopener" title="Abrir la carpeta en Google Drive (navegador)">${ICO_CARPETA}<span>Carpeta en Drive</span></a>` : ''}
     </div>
   </div>`;
 }
@@ -674,9 +674,9 @@ function mostrarOrigen(id, conCaja) {
   const comportamiento = sinMovimiento.matches ? 'auto' : 'smooth';
   if (conCaja && caja) { caja.scrollIntoView({ behavior: comportamiento, block: 'nearest' }); resaltar(caja); }
   if (origen) {
-    // dentro de la ficha (que tiene su propio scroll) se desplaza solo esa caja
-    const cont = origen.closest('.detalle');
-    if (cont) cont.scrollTo({ top: origen.offsetTop - cont.clientHeight / 3, behavior: comportamiento });
+    // dentro de la ficha o de Documentos (cada una con su propio scroll) se desplaza solo esa caja
+    const cont = origen.closest('.detalle, .docs');
+    if (cont) cont.scrollTo({ top: cont.scrollTop + origen.getBoundingClientRect().top - cont.getBoundingClientRect().top - cont.clientHeight / 3, behavior: comportamiento });
     else if (!conCaja) origen.scrollIntoView({ behavior: comportamiento, block: 'nearest' });
     setTimeout(() => resaltar(origen), conCaja ? 150 : 0);
   }

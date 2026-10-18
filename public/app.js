@@ -936,17 +936,37 @@ function renderKeywords() {
     `<span class="chip"${c ? ` style="--kc:${esc(c)}"` : ''}><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg>${esc(k)}<button type="button" data-i="${i}" aria-label="Quitar ${esc(k)}" title="Quitar">×</button></span>`).join('');
   $('#kw-count').textContent = keywords.length ? `${keywords.length}` : '';
 }
+// Agregar o quitar una palabra la guarda al tiro (el bot la usa en la próxima ejecución). Si el servidor la
+// rechaza (p. ej. límite del plan) se vuelve a la lista anterior.
+async function guardarKeywords(anteriores, msg) {
+  try {
+    await api('/api/config', { method: 'PUT', body: { keywords } });
+    flash(msg);
+    loadBusquedas();   // pestaña nueva en Licitaciones y su color definitivo
+  } catch (e) {
+    keywords = anteriores;
+    renderKeywords();
+    flash(e.message, true);
+  }
+}
 function agregarKeyword() {
   const v = $('#kw-input').value.trim();
-  if (v && !keywords.includes(v)) { keywords.push(v); busquedaSinGuardar = true; }
   $('#kw-input').value = '';
-  renderKeywords();
   $('#kw-input').focus();
+  if (!v || keywords.includes(v)) return;
+  const anteriores = [...keywords];
+  keywords.push(v);
+  renderKeywords();
+  guardarKeywords(anteriores, `«${v}» agregada y guardada.`);
 }
 $('#kw-add').addEventListener('click', agregarKeyword);
 $('#kw-chips').addEventListener('click', e => {
   const b = e.target.closest('button[data-i]');
-  if (b) { keywords.splice(Number(b.dataset.i), 1); busquedaSinGuardar = true; renderKeywords(); }
+  if (!b) return;
+  const anteriores = [...keywords];
+  const [quitada] = keywords.splice(Number(b.dataset.i), 1);
+  renderKeywords();
+  guardarKeywords(anteriores, `«${quitada}» quitada de la búsqueda.`);
 });
 for (const id of ['#c-max', '#c-intervalo', '#c-reprocesar', '#c-sigiloso', '#c-espera-min', '#c-espera-max'])
   $(id).addEventListener('change', () => { busquedaSinGuardar = true; });

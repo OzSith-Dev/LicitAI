@@ -1556,7 +1556,7 @@ async function loadUsuarios() {
   $('#tabla-usuarios tbody').innerHTML = usuarios.map(u => `<tr data-id="${u.id}" class="${u.activo ? '' : 'inactivo'}">
     <td><div class="usr-celda"><span class="usr-avatar ${u.rol === 'admin' ? '' : 'normal'}">${esc(iniciales(u.nombre || u.usuario))}</span>
       <div><b>${esc(u.nombre || u.usuario)}${u.id === yo ? ' <span class="pill info">Tú</span>' : ''}</b>
-      <small>@${esc(u.usuario)}${u.email ? ` · ${esc(u.email)}` : ''}</small></div></div></td>
+      <small>${esc(u.usuario)}${u.email && u.email !== u.usuario ? ` · ${esc(u.email)}` : ''}</small></div></div></td>
     <td><span class="pill ${u.rol === 'admin' ? 'warn' : ''}">${esc(roles[u.rol] || u.rol)}</span></td>
     <td>${u.activo ? '<span class="pill ok">Activo</span>' : '<span class="pill danger">Desactivado</span>'}${u.debe_cambiar ? ' <span class="pill" title="Debe cambiar su contraseña temporal">Clave temporal</span>'
       : !u.ultimo_acceso && u.id !== yo ? ' <span class="pill info" title="Aún no ingresa por primera vez">Invitado</span>' : ''}</td>
@@ -1988,7 +1988,7 @@ $('#planes').addEventListener('click', async e => {
     const ini = iniciales(u.nombre || u.usuario);
     $('#usr-avatar').textContent = $('#usr-avatar2').textContent = ini;
     $('#usr-nombre').textContent = u.nombre || u.usuario;
-    $('#usr-usuario').textContent = '@' + u.usuario;
+    $('#usr-usuario').textContent = u.usuario;
     $('#usr-btn').title = `${u.nombre || u.usuario} · cuenta`;
   } catch { /* sin sesión: api() ya redirige al acceso */ }
 })();

@@ -18,6 +18,7 @@ const TABLAS = [
   { tabla: 'busquedas', clave: ['org_id', 'keyword'], filtro: 'org_id = ?' },
   { tabla: 'diccionario_presupuesto', clave: ['frase'], global: true, autoId: true },
   { tabla: 'ia_consultas', clave: ['ts', 'proveedor', 'org_id'], global: true },
+  { tabla: 'ia_uso', clave: ['ts', 'proveedor', 'org_id'], filtro: 'org_id = ?' },
 ];
 const PRESUPUESTO = /^presupuesto_/;
 

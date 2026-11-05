@@ -1252,6 +1252,13 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 .usr-org { display: block; margin-top: 2px; color: var(--muted); font-size: .72rem; }
 .emp-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
 #tabla-empresas td { vertical-align: middle; }
+#tabla-consumo td { vertical-align: middle; font-variant-numeric: tabular-nums; }
+#tabla-consumo .perdida { color: var(--danger); }
+.con-mes { display: block; max-width: 200px; margin-top: 10px; }
+.dias-hor { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.dia-hor { display: inline-flex; align-items: center; gap: 4px; font-size: .85rem; }
+.lista-gastos { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.lista-gastos li { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .85rem; }
 .e-admin { border: 1px dashed var(--border-strong); border-radius: 10px; padding: 8px 12px 10px; margin: 0; display: grid; gap: 8px; }
 .e-admin legend { font-size: .76rem; font-weight: 700; color: var(--accent); padding: 0 4px; }
 .pc-pronto { margin-top: auto; text-align: center; font-size: .76rem; color: var(--muted); padding: 6px; border: 1px dashed var(--border-strong); border-radius: 8px; }

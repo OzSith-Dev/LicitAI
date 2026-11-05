@@ -147,6 +147,25 @@
         <div class="actions"><button class="accion solido" style="--c:var(--primary)" id="btn-save-empresa" type="button"><span>Guardar</span></button></div>
       </div>
 
+      <!-- Horarios (administrador; el del servidor, solo el propietario) -->
+      <div class="panel solo-admin" id="panel-horario">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/></svg></span>
+          <div><h2>Horario del bot</h2><p class="hint">Las ejecuciones automáticas solo parten en esta ventana, que debe caber en el horario del servidor. Los cambios rigen desde el siguiente reinicio.</p></div>
+        </div>
+        <div class="dias-hor" id="hb-dias"><label class="dia-hor"><input type="checkbox" value="1"><span>Lun</span></label><label class="dia-hor"><input type="checkbox" value="2"><span>Mar</span></label><label class="dia-hor"><input type="checkbox" value="3"><span>Mié</span></label><label class="dia-hor"><input type="checkbox" value="4"><span>Jue</span></label><label class="dia-hor"><input type="checkbox" value="5"><span>Vie</span></label><label class="dia-hor"><input type="checkbox" value="6"><span>Sáb</span></label><label class="dia-hor"><input type="checkbox" value="0"><span>Dom</span></label></div>
+        <div class="grid2"><label>Desde<input type="time" id="hb-desde"></label><label>Hasta<input type="time" id="hb-hasta"></label></div>
+        <p class="hint" id="hs-resumen"></p>
+        <div class="actions"><button class="accion solido" style="--c:var(--primary)" id="btn-save-horario-bot" type="button"><span>Guardar</span></button></div>
+        <details class="howto solo-propietario">
+          <summary>Horario del servidor</summary>
+          <p class="hint">Se usa para calcular el costo del VPS y limitar las ventanas de las empresas. El encendido y apagado en Oracle todavía se cambia aparte.</p>
+          <div class="dias-hor" id="hs-dias"><label class="dia-hor"><input type="checkbox" value="1"><span>Lun</span></label><label class="dia-hor"><input type="checkbox" value="2"><span>Mar</span></label><label class="dia-hor"><input type="checkbox" value="3"><span>Mié</span></label><label class="dia-hor"><input type="checkbox" value="4"><span>Jue</span></label><label class="dia-hor"><input type="checkbox" value="5"><span>Vie</span></label><label class="dia-hor"><input type="checkbox" value="6"><span>Sáb</span></label><label class="dia-hor"><input type="checkbox" value="0"><span>Dom</span></label></div>
+          <div class="grid2"><label>Enciende<input type="time" id="hs-desde"></label><label>Apaga<input type="time" id="hs-hasta"></label></div>
+          <div class="actions"><button class="accion solido" style="--c:var(--primary)" id="btn-save-horario-servidor" type="button"><span>Guardar</span></button></div>
+        </details>
+      </div>
+
       <!-- Correo y registro público (propietario del servicio) -->
       <div class="panel solo-propietario" id="panel-correo">
         <div class="bus-head">
@@ -343,6 +362,31 @@
           </table>
         </div>
       </div>
+      <div class="panel">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17h14M6 14V9M10 14V5M14 14v-3"/></svg></span>
+          <div><h2>Consumo y ganancia</h2><p class="hint" id="con-resumen"></p></div>
+        </div>
+        <label class="con-mes">Mes<input type="month" id="con-periodo"></label>
+        <div class="emp-kpis" id="con-kpis"></div>
+        <div class="table-wrap">
+          <table class="table" id="tabla-consumo">
+            <thead><tr><th>Empresa</th><th>Ingreso</th><th>Min. bot</th><th>VPS</th><th>IA</th><th>Comisión</th><th>Otros</th><th>Ganancia</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <details class="howto">
+          <summary>Costos del servicio</summary>
+          <div class="grid2">
+            <label>VPS por hora encendido<span class="campo"><input type="number" id="co-vps-hora" min="0" step="0.01"><i>CLP</i></span></label>
+            <label>VPS fijo al mes (disco)<span class="campo"><input type="number" id="co-vps-fijo" min="0" step="1"><i>CLP</i></span></label>
+            <label>IA, entrada<span class="campo"><input type="number" id="co-ia-in" min="0" step="1"><i>CLP / 1 M tokens</i></span></label>
+            <label>IA, salida<span class="campo"><input type="number" id="co-ia-out" min="0" step="1"><i>CLP / 1 M tokens</i></span></label>
+            <label>Comisión de cobro<span class="campo"><input type="number" id="co-comision" min="0" step="0.1"><i>% del ingreso</i></span></label>
+          </div>
+          <div class="actions"><button class="accion solido" style="--c:var(--primary)" id="btn-save-costos" type="button"><span>Guardar</span></button></div>
+        </details>
+      </div>
     </section>
 
     <!-- BUSCADOR -->
@@ -509,6 +553,28 @@
       <div class="dlg-acciones">
         <button class="accion grande" style="--c:#64748b" type="button" id="e-cancelar"><span>Cancelar</span></button>
         <button class="accion grande solido" style="--c:var(--accion)" type="submit" id="e-guardar"><span>Crear empresa</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Precio y gastos de una empresa -->
+  <dialog class="dlg" id="dlg-gastos">
+    <form id="f-gasto">
+      <h3 id="g-titulo"></h3>
+      <div class="dlg-campos">
+        <label>Precio mensual pactado (vacío = precio del plan)<span class="campo"><input type="number" id="g-precio" min="0" step="1"><i>CLP</i></span></label>
+        <div class="grid2"><label>Minutos de bot al mes<input type="number" id="g-lim-min" min="0" step="1"></label>
+          <label>Consultas de IA al mes<input type="number" id="g-lim-ia" min="0" step="1"></label></div>
+        <label>Disco de adjuntos<span class="campo"><input type="number" id="g-lim-disco" min="0" step="1"><i>GB</i></span>
+          <small class="hint">Vacío = tope del plan.</small></label>
+        <ul class="lista-gastos" id="g-lista"></ul>
+        <div class="grid2"><label>Otro gasto del mes<input id="g-desc" placeholder="Soporte, comisión de venta…"></label>
+          <label>Monto<span class="campo"><input type="number" id="g-monto" min="1" step="1"><i>CLP</i></span></label></div>
+      </div>
+      <div class="dlg-acciones">
+        <button class="accion grande" style="--c:#64748b" type="button" id="g-cerrar"><span>Cerrar</span></button>
+        <button class="accion grande" style="--c:var(--primary)" type="button" id="g-agregar"><span>Agregar gasto</span></button>
+        <button class="accion grande solido" style="--c:var(--accion)" type="submit"><span>Guardar</span></button>
       </div>
     </form>
   </dialog>

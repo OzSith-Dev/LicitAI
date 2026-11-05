@@ -1,7 +1,8 @@
 import { getSettings, gestionarVencidas, listOrganizaciones, crearEjecucion, cerrarEjecucion } from './db.js';
 import { conOrg, orgId } from './contexto.js';
 import { runBot } from './scraper.js';
-import { getPlan } from './planes.js';
+import { getPlan, verificarConsumo } from './planes.js';
+import { horarioBot, dentroDeHorario } from './horario.js';
 
 // Estado de la ejecución de cada empresa, consultado por la app web. El bot atiende a una empresa a la
 // vez (un solo navegador en el servidor): las demás esperan en la cola.
@@ -16,6 +17,13 @@ const cola = [];
 let ocupado = false;
 let ultimoContactoBot = 0;
 const timers = new Map();
+const MARGEN_APAGADO_MIN = 15;   // las automáticas no parten justo antes del apagado
+// El horario de cada empresa queda fijo al arrancar: un cambio rige desde el siguiente reinicio
+const horarios = new Map();
+function horarioVigente(org) {
+  if (!horarios.has(org)) horarios.set(org, conOrg(org, horarioBot));
+  return horarios.get(org);
+}
 
 function estadoDe(org) {
   if (!estados.has(org)) estados.set(org, { corriendo: false, enCola: false, detener: false, log: [], inicio: null, resumen: null, progreso: null });
@@ -53,6 +61,7 @@ export function startRun(origen = 'manual') {
   if (s.corriendo || s.enCola) throw new Error('Ya hay una ejecución en curso o en espera.');
   const plan = getPlan();
   if (!['prueba', 'activa'].includes(plan.estado)) throw new Error('La suscripción no está activa; el bot no puede ejecutarse.');
+  verificarConsumo();
   Object.assign(s, { enCola: true, detener: false, log: [], inicio: null, resumen: null, progreso: null });
   if (ocupado) s.log.push(`[${hora()}] En cola: el bot está atendiendo otra búsqueda; empezará en cuanto termine.`);
   else if (BOT_REMOTO && !botConectado()) s.log.push(`[${hora()}] En cola: el bot remoto no está conectado; empezará en cuanto se conecte.`);
@@ -193,7 +202,8 @@ export function scheduleRuns() {
     const horas = conOrg(o.id, () => Number(getSettings().intervaloHoras) || 0);
     if (horas <= 0) continue;
     timers.set(o.id, setInterval(() => conOrg(o.id, () => {
-      try { startRun('programada').catch(() => {}); } catch { /* ya en curso o suscripción inactiva */ }
+      if (!dentroDeHorario(horarioVigente(o.id), new Date(), MARGEN_APAGADO_MIN)) return;
+      try { startRun('programada').catch(() => {}); } catch (e) { console.log(`[org ${o.id}] Ejecución automática omitida: ${e.message}`); }
     }), horas * 3600 * 1000));
   }
 }

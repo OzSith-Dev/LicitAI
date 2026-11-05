@@ -873,13 +873,14 @@ async function loadCuotaIA() {
   const dia = t => new Date(t).toDateString() === new Date().toDateString() ? 'hoy' : 'mañana';
   const pct = c.limite ? Math.min(100, Math.round(c.usadas / c.limite * 100)) : 0;
   const cls = c.agotadaHasta || pct >= 100 ? 'agotada' : pct >= 75 ? 'alta' : '';
-  const libera = c.agotadaHasta ? `Agotada · se libera ${dia(c.agotadaHasta)} a las <b>${hora(c.agotadaHasta)}</b>`
+  const libera = c.mensual ? (c.agotadaHasta ? 'Agotada · se renueva el <b>día 1</b>' : 'Se renueva el día 1')
+    : c.agotadaHasta ? `Agotada · se libera ${dia(c.agotadaHasta)} a las <b>${hora(c.agotadaHasta)}</b>`
     : c.reinicio && c.usadas ? `Se libera cupo ${dia(c.reinicio)} a las ${hora(c.reinicio)}` : 'Cupo completo disponible';
   el.className = `ia-cuota ${cls}`;
   el.innerHTML = `
     <div class="iac-head"><span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l1.6 4.4 4.4 1.6-4.4 1.6L10 14.5l-1.6-4.4L4 8.5l4.4-1.6z"/></svg>
       Cuota de IA · ${esc(c.nombre)}</span>
-      <b>${c.limite ? `${c.usadas} / ${c.limite}` : `${c.usadas}`} <small>${c.limite ? 'consultas en 24 h' : 'consultas en 24 h (sin cupo fijo)'}</small></b></div>
+      <b>${c.limite ? `${c.usadas} / ${c.limite}` : `${c.usadas}`} <small>${c.mensual ? 'consultas este mes' : c.limite ? 'consultas en 24 h' : 'consultas en 24 h (sin cupo fijo)'}</small></b></div>
     ${c.limite ? `<div class="iac-barra"><i style="width:${pct}%"></i></div>` : ''}
     <div class="iac-pie">${libera}</div>`;
 }
@@ -991,6 +992,9 @@ async function loadConfig() {
   if (!busquedas.length) loadBusquedas();   // al entrar directo a esta vista aún no hay pestañas: sin ellas no se conocen los colores
   $('#c-max').value = c.maxPorKeyword;
   $('#c-intervalo').value = c.intervaloHoras;
+  pintarHorario('hb', c.horarioBot);
+  pintarHorario('hs', c.horarioServidor);
+  $('#hs-resumen').textContent = `Servidor encendido de ${c.horarioServidor.desde} a ${c.horarioServidor.hasta}. La ejecución automática parte contando desde el encendido, así que el intervalo debe ser menor que la ventana.`;
   $('#c-reprocesar').checked = c.reprocesar;
   $('#c-auto-borrar').checked = c.autoBorrarVencidas;
   $('#c-sigiloso').checked = c.sigiloso;
@@ -1069,6 +1073,23 @@ $('#btn-save-bot').addEventListener('click', async () => {
   await loadBusquedas();   // las palabras nuevas ya tienen pestaña (y color definitivo)
   loadConfig();
 });
+
+/* ---------- Horarios ---------- */
+function pintarHorario(pre, h) {
+  document.querySelectorAll(`#${pre}-dias input`).forEach(i => { i.checked = h.dias.includes(Number(i.value)); });
+  $(`#${pre}-desde`).value = h.desde;
+  $(`#${pre}-hasta`).value = h.hasta;
+}
+const leerHorario = pre => ({ dias: [...document.querySelectorAll(`#${pre}-dias input:checked`)].map(i => Number(i.value)), desde: $(`#${pre}-desde`).value, hasta: $(`#${pre}-hasta`).value });
+async function guardarHorario(campo, pre) {
+  try {
+    await api('/api/config', { method: 'PUT', body: { [campo]: leerHorario(pre) } });
+    flash('Horario guardado; rige desde el siguiente reinicio.');
+    loadConfig();
+  } catch (e) { flash(e.message, true); }
+}
+$('#btn-save-horario-bot').addEventListener('click', () => guardarHorario('horarioBot', 'hb'));
+$('#btn-save-horario-servidor').addEventListener('click', () => guardarHorario('horarioServidor', 'hs'));
 
 $('#btn-save-vencidas').addEventListener('click', async () => {
   await api('/api/config', { method: 'PUT', body: { autoBorrarVencidas: $('#c-auto-borrar').checked } });
@@ -1695,7 +1716,7 @@ $('#btn-correo-prueba').addEventListener('click', async () => {
 async function avisoPlan() {
   const el = $('#aviso-plan');
   try {
-    const { plan } = await api('/api/plan');
+    const { plan, uso } = await api('/api/plan');
     const admin = document.body.classList.contains('es-admin');
     const botonPlanes = admin ? '<a class="accion solido" style="--c:var(--primary)" href="#config"><span>Ver planes</span></a>' : '';
     if (plan.estado === 'prueba' && plan.vence) {
@@ -1708,7 +1729,14 @@ async function avisoPlan() {
       el.className = 'aviso-plan vencida';
       el.innerHTML = `<span>⏸ ${plan.estado === 'vencida' ? 'Tu prueba o suscripción terminó' : 'La suscripción está cancelada'}: el bot está pausado. Tus datos se conservan.</span>${botonPlanes}`;
       el.hidden = false;
-    } else el.hidden = true;
+    } else {
+      const topes = [[uso.minutos, plan.minutos, 'minutos de bot'], [uso.ia, plan.iaMes, 'consultas de IA'], [uso.discoGb, plan.discoGb, 'GB de adjuntos']]
+        .filter(([u, tope]) => tope != null && u >= tope * .8);
+      const agotado = topes.some(([u, tope]) => u >= tope);
+      el.className = `aviso-plan${agotado ? ' vencida' : ''}`;
+      el.innerHTML = `<span>${agotado ? '⏸ Llegaste al tope' : '⚠ Te acercas al tope'} de tu plan ${esc(plan.nombre)}: ${topes.map(([u, tope, txt]) => `${u} de ${tope} ${txt}`).join(' · ')}.</span>${botonPlanes}`;
+      el.hidden = !topes.length;
+    }
   } catch { el.hidden = true; }
 }
 
@@ -1719,10 +1747,11 @@ let empresasData = null;
 let empresaEditando = null;
 async function loadEmpresas() {
   if (!esPropietario()) return;
+  loadConsumo();
   empresasData = await api('/api/empresas');
   const { empresas, planes, estados } = empresasData;
   const activas = empresas.filter(e => ['activa', 'prueba'].includes(e.plan_estado));
-  const ingreso = empresas.filter(e => e.plan_estado === 'activa').reduce((n, e) => n + (planes[e.plan]?.precio || 0), 0);
+  const ingreso = empresas.filter(e => e.plan_estado === 'activa' && e.id !== miOrg).reduce((n, e) => n + (planes[e.plan]?.precio || 0), 0);
   $('#emp-resumen').textContent = `${empresas.length} empresa${empresas.length === 1 ? '' : 's'} · ${activas.length} con acceso`;
   const kpi = (n, t) => `<div class="rs"><b>${n}</b><span>${t}</span></div>`;
   $('#emp-kpis').innerHTML = [
@@ -1741,7 +1770,7 @@ async function loadEmpresas() {
     <td>${e.plan_vence ? esc(fmtFecha(e.plan_vence)) : '<span class="muted">—</span>'}</td>
     <td>${e.usuarios}${planes[e.plan]?.usuarios != null ? `<span class="muted"> / ${planes[e.plan].usuarios}</span>` : ''}</td>
     <td>${e.licitaciones}</td>
-    <td>${e.ia24h}${planes[e.plan]?.iaDia != null ? `<span class="muted"> / ${planes[e.plan].iaDia}</span>` : ''}</td>
+    <td>${e.ia24h}</td>
     <td>${e.ultimo_acceso ? esc(fmtFecha(e.ultimo_acceso.replace(' ', 'T'))) : '<span class="muted">Nunca</span>'}</td>
     <td class="pap-acc">
       <button type="button" class="accion" style="--c:#2563eb" data-emp="editar">${ICO_EDITAR}<span>Editar</span></button>
@@ -1790,6 +1819,85 @@ $('#f-empresa').addEventListener('submit', async ev => {
     loadEmpresas();
   } catch (err) { $('#e-error').textContent = err.message; $('#e-error').hidden = false; }
 });
+/* ---------- Consumo y ganancia por empresa ---------- */
+let consumoData = null;
+let empresaGastos = null;
+const pesos = n => `${n < 0 ? '-' : ''}$${Math.abs(Number(n)).toLocaleString('es-CL')}`;
+async function loadConsumo() {
+  if (!$('#con-periodo').value) $('#con-periodo').value = new Date().toLocaleDateString('en-CA').slice(0, 7);
+  consumoData = await api(`/api/empresas/consumo?periodo=${$('#con-periodo').value}`);
+  const { costos: c, horas, vpsTotal, vpsSinAsignar, empresas, totales: t } = consumoData;
+  $('#con-resumen').textContent = `VPS estimado para el mes completo (${horas} h encendido), repartido por minutos de bot. El ingreso usa el precio y estado actuales de cada empresa.`
+    + (c.iaEntrada || c.iaSalida ? '' : ' Falta ingresar el precio de la IA.');
+  const kpi = (n, txt, cls = '') => `<div class="rs ${cls}"><b>${n}</b><span>${txt}</span></div>`;
+  $('#con-kpis').innerHTML = [
+    kpi(pesos(t.ingreso), 'ingresos'),
+    kpi(pesos(vpsTotal), vpsSinAsignar ? 'VPS (sin ejecuciones)' : 'VPS'),
+    kpi(pesos(t.ia), 'IA'),
+    kpi(pesos(t.comision + t.otros), 'comisiones y otros'),
+    kpi(pesos(t.ganancia), 'ganancia', t.ganancia < 0 ? 'mal' : ''),
+  ].join('');
+  $('#tabla-consumo tbody').innerHTML = empresas.map(e => `<tr data-id="${e.id}">
+    <td><b>${esc(e.nombre)}</b></td><td>${pesos(e.ingreso)}</td><td>${e.minutos}<small class="muted"> / ${e.topeMinutos ?? '∞'}</small></td><td>${pesos(e.vps)}</td>
+    <td>${pesos(e.ia)}<small class="muted"> · ${e.consultas} / ${e.topeIa ?? '∞'}</small></td><td>${pesos(e.comision)}</td><td>${pesos(e.otros)}</td>
+    <td class="${e.ganancia < 0 ? 'perdida' : ''}"><b>${pesos(e.ganancia)}</b></td>
+    <td class="pap-acc"><button type="button" class="accion" style="--c:#2563eb" data-gastos><span>Precio y gastos</span></button></td></tr>`).join('');
+  $('#co-vps-hora').value = c.vpsHora;
+  $('#co-vps-fijo').value = c.vpsFijoMes;
+  $('#co-ia-in').value = c.iaEntrada;
+  $('#co-ia-out').value = c.iaSalida;
+  $('#co-comision').value = c.comisionPct;
+}
+$('#con-periodo').addEventListener('change', loadConsumo);
+$('#btn-save-costos').addEventListener('click', async () => {
+  try {
+    await api('/api/empresas/costos', { method: 'PUT', body: { vpsHora: $('#co-vps-hora').value, vpsFijoMes: $('#co-vps-fijo').value,
+      iaEntrada: $('#co-ia-in').value, iaSalida: $('#co-ia-out').value, comisionPct: $('#co-comision').value } });
+    flash('Costos guardados.');
+    loadConsumo();
+  } catch (e) { flash(e.message, true); }
+});
+async function pintarGastos() {
+  const { gastos } = await api(`/api/empresas/${empresaGastos.id}/gastos?periodo=${consumoData.periodo}`);
+  $('#g-lista').innerHTML = gastos.map(g => `<li><span>${esc(g.descripcion)}</span><span>${pesos(g.monto)}
+    <button type="button" class="accion" style="--c:#dc2626" data-gasto="${g.id}"><span>Quitar</span></button></span></li>`).join('');
+}
+$('#tabla-consumo').addEventListener('click', async ev => {
+  if (!ev.target.closest('[data-gastos]')) return;
+  empresaGastos = consumoData.empresas.find(x => x.id === Number(ev.target.closest('tr').dataset.id));
+  $('#g-titulo').textContent = `${empresaGastos.nombre} · ${consumoData.periodo}`;
+  $('#g-precio').value = empresaGastos.precioMensual ?? '';
+  $('#g-lim-min').value = empresaGastos.limMinutos ?? '';
+  $('#g-lim-ia').value = empresaGastos.limIa ?? '';
+  $('#g-lim-disco').value = empresaGastos.limDisco ?? '';
+  $('#g-desc').value = $('#g-monto').value = '';
+  await pintarGastos();
+  $('#dlg-gastos').showModal();
+});
+$('#g-cerrar').addEventListener('click', () => { $('#dlg-gastos').close(); loadConsumo(); });
+$('#g-agregar').addEventListener('click', async () => {
+  try {
+    await api(`/api/empresas/${empresaGastos.id}/gastos`, { method: 'POST', body: { periodo: consumoData.periodo, descripcion: $('#g-desc').value, monto: $('#g-monto').value } });
+    $('#g-desc').value = $('#g-monto').value = '';
+    await pintarGastos();
+  } catch (e) { flash(e.message, true); }
+});
+$('#g-lista').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-gasto]');
+  if (!b) return;
+  await api(`/api/empresas/gastos/${b.dataset.gasto}`, { method: 'DELETE' });
+  await pintarGastos();
+});
+$('#f-gasto').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  try {
+    await api(`/api/empresas/${empresaGastos.id}`, { method: 'PATCH', body: { precioMensual: $('#g-precio').value,
+      limites: { minutos: $('#g-lim-min').value, iaMes: $('#g-lim-ia').value, discoGb: $('#g-lim-disco').value } } });
+    $('#dlg-gastos').close();
+    loadConsumo();
+  } catch (e) { flash(e.message, true); }
+});
+
 $('#tabla-empresas').addEventListener('click', async ev => {
   const b = ev.target.closest('[data-emp]');
   if (!b) return;
@@ -1827,17 +1935,19 @@ async function loadPlan() {
       <span class="pill ${plan.estado === 'activa' ? 'ok' : plan.estado === 'prueba' ? 'info' : 'danger'}">${esc(estados[plan.estado])}</span>
       ${plan.vence ? `<small>Renueva el ${esc(fmtFecha(plan.vence))}</small>` : ''}</div>
     <div class="pa-usos">${barra(uso.usuarios, plan.usuarios, 'Usuarios activos')}${barra(uso.palabras, plan.palabras, 'Palabras clave')}
-      <div class="plan-uso"><div class="pu-txt"><span>Consultas de IA por día</span><b>${plan.iaDia == null ? 'ilimitadas' : `hasta ${plan.iaDia}`}</b></div></div></div>
+      ${barra(uso.minutos, plan.minutos, 'Minutos de bot este mes')}${barra(uso.ia, plan.iaMes, 'Consultas de IA este mes')}${barra(uso.discoGb, plan.discoGb, 'GB de adjuntos')}</div>
   </div>`;
   $('#planes').innerHTML = Object.entries(planes).map(([id, p]) => `<div class="plan-card ${id === plan.id ? 'actual' : ''}">
     ${id === plan.id ? '<span class="pc-actual">Plan actual</span>' : ''}
     <h3>${esc(p.nombre)}</h3>
-    <div class="pc-precio">${fmtCLP(p.precio)}${p.precio != null ? '<small> / mes</small>' : ''}</div>
+    <div class="pc-precio">${p.desde ? '<small>Desde </small>' : ''}${fmtCLP(p.precio)}${p.precio != null ? '<small> / mes</small>' : ''}</div>
     <p class="hint">${esc(p.descripcion)}</p>
     <ul>
       <li>${p.usuarios == null ? 'Usuarios ilimitados' : `Hasta ${p.usuarios} usuario${p.usuarios === 1 ? '' : 's'}`}</li>
       <li>${p.palabras == null ? 'Palabras clave ilimitadas' : `Hasta ${p.palabras} palabras clave`}</li>
-      <li>${p.iaDia == null ? 'IA sin límite diario' : `${p.iaDia} consultas de IA al día`}</li>
+      <li>${Number(p.minutos).toLocaleString('es-CL')} minutos de bot al mes</li>
+      <li>${p.iaMes} consultas de IA al mes</li>
+      <li>${p.discoGb} GB para adjuntos</li>
       <li>${p.drive ? 'Respaldo en Google Drive' : '<span class="muted">Sin Google Drive</span>'}</li>
     </ul>
     ${id === plan.id ? '' : esPropietario()

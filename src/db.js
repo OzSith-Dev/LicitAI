@@ -221,7 +221,7 @@ const DEFAULTS = {
 };
 // Lo que pertenece a cada empresa; el resto es global
 export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar', 'autoBorrarVencidas', 'esperaMin', 'esperaMax',
-  'sigiloso', 'intervaloHoras', 'driveTokens', 'driveRuta', 'driveEmail']);
+  'sigiloso', 'intervaloHoras', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
 
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)
 if (!db.prepare('SELECT 1 FROM organizaciones LIMIT 1').get()) {

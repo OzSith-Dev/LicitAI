@@ -24,7 +24,9 @@ import {
   configCorreo, enviarCorreo, ultimosCorreos, correoVerificacion, correoRecuperacion, correoPrueba, correoInvitacion, correoBienvenida,
 } from './correo.js';
 import { revisarPruebas } from './suscripcion.js';
-import { PLANES, ESTADOS_PLAN, getPlan, setPlan, verificarLimite, usoPlan } from './planes.js';
+import { PLANES, ESTADOS_PLAN, getPlan, setPlan, setLimitesEmpresa, verificarLimite, usoPlan } from './planes.js';
+import { horarioServidor, horarioBot, normalizarHorario, validarVentanaBot } from './horario.js';
+import { consumoEmpresas, getCostos, setCostos, setPrecioEmpresa, listGastos, agregarGasto, eliminarGasto } from './consumo.js';
 import { runState, startRun, stopRun, scheduleRuns } from './runner.js';
 import { montarApiBot } from './bot-api.js';
 
@@ -237,6 +239,8 @@ app.patch('/api/empresas/:id', soloPropietario, wrapAuth((req, res) => {
   const b = req.body || {};
   if (id === req.usuario.org_id && ['suspendida', 'cancelada'].includes(b.estado)) throw new Error('No puedes suspender la empresa del propietario.');
   actualizarEmpresa(id, b);
+  if (b.precioMensual !== undefined) setPrecioEmpresa(id, b.precioMensual);
+  if (b.limites) setLimitesEmpresa(id, b.limites);
   if (b.plan !== undefined || b.estado !== undefined || b.vence !== undefined) setPlan(id, { plan: b.plan, estado: b.estado, vence: b.vence });
   res.json({ ok: true });
 }));
@@ -256,6 +260,13 @@ app.get('/adjuntos/*ruta', (req, res) => {
 
 // Errores síncronos y asíncronos de las rutas llegan al usuario como JSON { error }
 const wrap = fn => (req, res) => Promise.resolve().then(() => fn(req, res)).catch(e => res.status(400).json({ error: e.message }));
+
+// Consumo y ganancia por empresa
+app.get('/api/empresas/consumo', soloPropietario, wrap((req, res) => res.json(consumoEmpresas(req.query.periodo))));
+app.put('/api/empresas/costos', soloPropietario, wrap((req, res) => { setCostos(req.body); res.json({ costos: getCostos() }); }));
+app.get('/api/empresas/:id/gastos', soloPropietario, wrap((req, res) => res.json({ gastos: listGastos(Number(req.params.id), req.query.periodo) })));
+app.post('/api/empresas/:id/gastos', soloPropietario, wrap((req, res) => { agregarGasto(Number(req.params.id), req.body || {}); res.json({ ok: true }); }));
+app.delete('/api/empresas/gastos/:id', soloPropietario, wrap((req, res) => { eliminarGasto(Number(req.params.id)); res.json({ ok: true }); }));
 
 // --- Licitaciones ---
 app.get('/api/licitaciones', (req, res) => {
@@ -390,6 +401,8 @@ app.get('/api/config', (req, res) => {
     esperaMax: Number(s.esperaMax),
     sigiloso: s.sigiloso !== 'false',
     intervaloHoras: Number(s.intervaloHoras),
+    horarioServidor: horarioServidor(),
+    horarioBot: horarioBot(),
     driveClientId: s.driveClientId,
     driveClientSecretSet: Boolean(s.driveClientSecret),
     driveRuta: s.driveRuta,
@@ -411,10 +424,10 @@ app.get('/api/config', (req, res) => {
 
 // Ajustes de la empresa que solo cambia un administrador; los del servicio (IA y app de Google), solo el propietario.
 // El resto, como las búsquedas, lo puede cambiar cualquier usuario.
-const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloHoras'];
+const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloHoras', 'horarioBot'];
 const CONFIG_PROPIETARIO = ['driveClientId', 'driveClientSecret', 'iaProveedor', 'anthropicApiKey', 'borrarAnthropicApiKey', 'iaModelo',
   'geminiApiKey', 'borrarGeminiApiKey', 'geminiModelo',
-  'correoProveedor', 'cfAccountId', 'cfApiToken', 'msTenantId', 'msClientId', 'msClientSecret', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto'];
+  'correoProveedor', 'cfAccountId', 'cfApiToken', 'msTenantId', 'msClientId', 'msClientSecret', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto', 'horarioServidor'];
 app.put('/api/config', wrap((req, res) => {
   const b = req.body;
   if (!req.usuario.es_propietario && CONFIG_PROPIETARIO.some(k => b[k] !== undefined)) {
@@ -441,6 +454,8 @@ app.put('/api/config', wrap((req, res) => {
     setSetting('esperaMax', max);
   }
   if (b.intervaloHoras != null) { setSetting('intervaloHoras', Math.max(0, Number(b.intervaloHoras) || 0)); scheduleRuns(); }
+  if (b.horarioServidor != null) setSetting('horarioServidor', JSON.stringify(normalizarHorario(b.horarioServidor)));
+  if (b.horarioBot != null) setSetting('horarioBot', JSON.stringify(validarVentanaBot(b.horarioBot)));
   if (b.driveRuta != null) setSetting('driveRuta', String(b.driveRuta).trim() || 'MercadoPublico/Licitaciones');
   if (b.driveClientId != null) setSetting('driveClientId', String(b.driveClientId).trim());
   if (b.driveClientSecret) setSetting('driveClientSecret', String(b.driveClientSecret).trim());

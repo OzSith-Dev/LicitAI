@@ -9,7 +9,7 @@ import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { db, getSettings, setSetting } from './db.js';
 import { orgIdOpcional } from './contexto.js';
-import { getPlan } from './planes.js';
+import { getPlan, mesEnCurso } from './planes.js';
 
 export const PROVEEDORES = {
   claude: { nombre: 'Claude', modeloDefecto: 'claude-opus-5-5' },
@@ -68,7 +68,7 @@ function promptPdf(licitacion, archivo) {
 
 /* ---------------- Claude ---------------- */
 
-async function claude(ia, contenido) {
+async function claude(ia, contenido, uso) {
   const client = new Anthropic({ apiKey: ia.apiKey, maxRetries: 2, timeout: 300_000 });
   const response = await client.messages.parse({
     model: ia.modelo,
@@ -77,6 +77,8 @@ async function claude(ia, contenido) {
     system: SYSTEM,
     messages: [{ role: 'user', content: contenido }],
   });
+  uso.entrada = response.usage.input_tokens + (response.usage.cache_creation_input_tokens || 0) + (response.usage.cache_read_input_tokens || 0);
+  uso.salida = response.usage.output_tokens;
   if (response.stop_reason === 'refusal') throw new Error('El modelo rechazó la solicitud.');
   if (!response.parsed_output) throw new Error('Respuesta sin formato válido.');
   return response.parsed_output;
@@ -101,7 +103,7 @@ const SCHEMA_GEMINI = {
   required: ['encontrado', 'monto', 'moneda', 'impuestos', 'tipo', 'fragmento', 'frase_clave', 'confianza', 'razon'],
 };
 
-async function gemini(ia, input) {
+async function gemini(ia, input, uso) {
   const client = new GoogleGenAI({ apiKey: ia.apiKey });
   const interaction = await client.interactions.create({
     model: ia.modelo,
@@ -109,6 +111,8 @@ async function gemini(ia, input) {
     input,
     response_format: { type: 'text', mime_type: 'application/json', schema: SCHEMA_GEMINI },
   });
+  uso.entrada = interaction.usage?.total_input_tokens || 0;
+  uso.salida = interaction.usage?.total_output_tokens || 0;
   if (!interaction.output_text) throw new Error('Gemini no devolvió respuesta.');
   const raw = JSON.parse(interaction.output_text);
   return ResultadoIA.parse({
@@ -175,16 +179,19 @@ for (const prov of ['gemini', 'claude']) {
   const c = leerCuota(prov);
   if (c.agotadaHasta > Date.now()) cuotaAgotadaHasta[prov] = c.agotadaHasta;
 }
-function contarConsulta(prov) {
+// Registro permanente para calcular el costo por empresa (ia_consultas solo guarda la ventana de la cuota)
+db.exec(`CREATE TABLE IF NOT EXISTS ia_uso (
+  ts INTEGER NOT NULL, proveedor TEXT NOT NULL, org_id INTEGER NOT NULL, modelo TEXT, tokens_entrada INTEGER NOT NULL DEFAULT 0, tokens_salida INTEGER NOT NULL DEFAULT 0
+)`);
+function contarConsulta(prov, modelo, uso) {
+  db.prepare('INSERT INTO ia_uso (ts, proveedor, org_id, modelo, tokens_entrada, tokens_salida) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(Date.now(), prov, orgIdOpcional() ?? 0, modelo, uso.entrada || 0, uso.salida || 0);
   db.prepare('INSERT INTO ia_consultas (ts, proveedor, org_id) VALUES (?, ?, ?)').run(Date.now(), prov, orgIdOpcional() ?? 0);
   db.prepare('DELETE FROM ia_consultas WHERE ts < ?').run(Date.now() - 7 * VENTANA);
 }
 
-// Uso de la empresa en las últimas 24 h (la IA va incluida en el plan, con un cupo diario)
-function usoEmpresa(org) {
-  return db.prepare('SELECT COUNT(*) AS n, MIN(ts) AS primera FROM ia_consultas WHERE org_id = ? AND ts > ?').get(org, Date.now() - VENTANA);
-}
-const horaCorta = t => new Date(t).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+// Uso de la empresa en el mes (la IA va incluida en el plan, con un cupo mensual)
+const usoEmpresa = org => db.prepare('SELECT COUNT(*) AS n FROM ia_uso WHERE org_id = ? AND ts >= ?').get(org, mesEnCurso().inicio).n;
 
 /**
  * Estado de la cuota para la barra de la app. Si el plan de la empresa tiene cupo diario de IA, se muestra
@@ -199,12 +206,12 @@ export function cuotaIA() {
   const org = orgIdOpcional();
   const plan = org ? getPlan() : null;
   const base = { proveedor: prov, nombre: PROVEEDORES[prov].nombre, modelo: ia?.modelo || null, configurada: Boolean(ia) };
-  if (plan && plan.iaDia != null) {
-    const v = usoEmpresa(org);
-    const agotadaPlan = v.n >= plan.iaDia && v.primera ? v.primera + VENTANA : null;
-    const agotadaHasta = agotadaPlan || agotadaProv;
-    return { ...base, nombre: `plan ${plan.nombre}`, usadas: agotadaHasta ? Math.max(v.n, plan.iaDia) : v.n, limite: plan.iaDia,
-      agotadaHasta, reinicio: agotadaHasta || (v.primera ? v.primera + VENTANA : null) };
+  if (plan && plan.iaMes != null) {
+    const n = usoEmpresa(org);
+    const fin = mesEnCurso().fin;
+    const agotadaHasta = n >= plan.iaMes ? fin : agotadaProv;
+    return { ...base, nombre: `plan ${plan.nombre}`, usadas: agotadaHasta ? Math.max(n, plan.iaMes) : n, limite: plan.iaMes, mensual: true,
+      agotadaHasta, reinicio: agotadaHasta || fin };
   }
   const v = db.prepare('SELECT COUNT(*) AS n, MIN(ts) AS primera FROM ia_consultas WHERE proveedor = ? AND ts > ?').get(prov, Date.now() - VENTANA);
   const limite = c.limite ?? LIMITE_DEFECTO[prov];
@@ -215,16 +222,13 @@ export function cuotaIA() {
   };
 }
 
-/** Lanza LimiteIA si la empresa en curso ya usó el cupo diario de IA de su plan. */
+/** Lanza LimiteIA si la empresa en curso ya usó el cupo mensual de IA de su plan. */
 function verificarCupoPlan() {
   const org = orgIdOpcional();
   if (!org) return;
   const plan = getPlan();
-  if (plan.iaDia == null) return;
-  const v = usoEmpresa(org);
-  if (v.n >= plan.iaDia) {
-    throw new LimiteIA(`Alcanzaste las ${plan.iaDia} consultas de IA diarias de tu plan ${plan.nombre}; se libera cupo a las ${horaCorta(v.primera + VENTANA)}`);
-  }
+  if (plan.iaMes == null) return;
+  if (usoEmpresa(org) >= plan.iaMes) throw new LimiteIA(`Alcanzaste las ${plan.iaMes} consultas de IA de este mes de tu plan ${plan.nombre}; se renuevan el día 1`);
 }
 
 // "Please retry in 17h28m36s" → milisegundos
@@ -245,8 +249,9 @@ async function ejecutar(ia, fn) {
   }
   for (let intento = 1; ; intento++) {
     try {
-      const r = await fn();
-      contarConsulta(ia.proveedor);
+      const uso = {};
+      const r = await fn(uso);
+      contarConsulta(ia.proveedor, ia.modelo, uso);
       return r;
     } catch (e) {
       const status = e.status ?? e.statusCode;
@@ -273,21 +278,21 @@ async function ejecutar(ia, fn) {
 /** Elige el presupuesto entre los fragmentos mejor puntuados. */
 export function consultarFragmentos(ia, licitacion, rank) {
   const texto = promptFragmentos(licitacion, rank);
-  return ejecutar(ia, () => ia.proveedor === 'gemini'
-    ? gemini(ia, texto)
-    : claude(ia, texto));
+  return ejecutar(ia, uso => ia.proveedor === 'gemini'
+    ? gemini(ia, texto, uso)
+    : claude(ia, texto, uso));
 }
 
 /** Lee directamente un PDF (escaneado) y busca el presupuesto. */
 export function consultarPdf(ia, licitacion, archivo) {
   const data = fs.readFileSync(archivo.local_path).toString('base64');
   const texto = promptPdf(licitacion, archivo);
-  return ejecutar(ia, () => ia.proveedor === 'gemini'
-    ? gemini(ia, [{ type: 'text', text: texto }, { type: 'document', data, mime_type: 'application/pdf' }])
+  return ejecutar(ia, uso => ia.proveedor === 'gemini'
+    ? gemini(ia, [{ type: 'text', text: texto }, { type: 'document', data, mime_type: 'application/pdf' }], uso)
     : claude(ia, [
       { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } },
       { type: 'text', text: texto },
-    ]));
+    ], uso));
 }
 
 /** Llamada mínima para verificar key y modelo. */

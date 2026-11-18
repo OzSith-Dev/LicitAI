@@ -31,7 +31,7 @@ function anotarPorCerrar() {
 /** Avisos sin enviar de la empresa en curso, con los datos de cada licitación. */
 function pendientes() {
   anotarPorCerrar();
-  return db.prepare(`SELECT a.id AS aviso, a.tipo, a.detalle, l.id, l.nombre, l.organismo, l.fecha_cierre, l.presupuesto_valor, l.presupuesto_moneda
+  return db.prepare(`SELECT a.id AS aviso, a.tipo, a.detalle, l.id, l.nombre, l.organismo, l.fecha_cierre, l.presupuesto_valor, l.presupuesto_moneda, l.url_ficha
     FROM avisos a JOIN licitaciones l ON l.org_id = a.org_id AND l.id = a.licitacion_id
     WHERE a.org_id = ? AND a.enviado IS NULL AND l.papelera_desde IS NULL ORDER BY l.fecha_cierre`).all(orgId());
 }
@@ -55,10 +55,17 @@ export async function enviarAvisos() {
   const para = destinatarios();
   if (!para.length) return { novedades: lista.length, enviados: 0, motivo: 'Ningún usuario activo tiene un correo confirmado.' };
 
+  // "quedan 3 días" / "en 5 horas", para que se entienda de un vistazo cuánto falta
+  const quedan = iso => {
+    const h = (new Date(iso).getTime() - Date.now()) / 3600_000;
+    if (!iso || !(h > 0)) return '';
+    return h < 1 ? 'en menos de 1 hora' : h < 48 ? `en ${Math.round(h)} hora${Math.round(h) === 1 ? '' : 's'}` : `quedan ${Math.floor(h / 24)} días`;
+  };
   const fila = a => ({
-    id: a.id, nombre: a.nombre, organismo: a.organismo, cierre: fechaCorta(a.fecha_cierre),
+    id: a.id, nombre: a.nombre, organismo: a.organismo, cierre: fechaCorta(a.fecha_cierre).replace(' ', ' a las '), quedan: quedan(a.fecha_cierre),
+    url: (a.url_ficha || '').replace(/^http:/, 'https:'),
     presupuesto: a.presupuesto_valor != null ? `${a.presupuesto_moneda === 'CLP' ? '$' : (a.presupuesto_moneda || '') + ' '}${Number(a.presupuesto_valor).toLocaleString('es-CL')}` : '',
-    detalle: a.tipo === 'estado' ? `Ahora está ${a.detalle}` : a.tipo === 'cierre' ? `Nueva fecha de cierre: ${fechaCorta(a.detalle)}` : '',
+    detalle: a.tipo === 'estado' ? `Ahora está ${a.detalle.toLowerCase()}` : a.tipo === 'cierre' ? 'Cambió la fecha de cierre' : '',
   });
   const de = tipos => lista.filter(a => tipos.includes(a.tipo)).map(fila);
   const empresa = getOrganizacion(O)?.nombre || '';

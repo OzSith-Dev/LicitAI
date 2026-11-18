@@ -86,6 +86,7 @@
           <option value="vigentes">Vigentes</option>
           <option value="7">Cierran ≤ 7 días</option>
           <option value="3">Cierran ≤ 3 días</option>
+          <option value="seguimiento">En seguimiento (ya cerradas)</option>
           <option value="">Todas</option>
         </select>
         <select id="f-orden" aria-label="Ordenar">
@@ -263,6 +264,41 @@
         </div>
       </div>
 
+      <!-- API de Mercado Público (propietario del servicio) -->
+      <div class="panel solo-propietario" id="panel-api">
+        <h2>API de Mercado Público</h2>
+        <p class="hint">Con el ticket de ChileCompra, las licitaciones nuevas y sus cambios de estado (cerrada, adjudicada, desierta, revocada) llegan por la API oficial, sin abrir el navegador. El bot queda solo para bajar los adjuntos. Sin ticket, el bot busca en el sitio como antes.</p>
+        <div id="api-status" class="drive-status"></div>
+        <div class="grid2">
+          <label>Ticket de la API
+            <input id="c-api-ticket" type="password" autocomplete="off" placeholder="Pega aquí el ticket">
+            <span class="hint">Se pide con Clave Única en <a href="https://www.chilecompra.cl/api/" target="_blank" rel="noopener">chilecompra.cl/api</a> y llega por correo. Permite 10.000 solicitudes al día.</span>
+          </label>
+          <label>Sincronizar cada
+            <select id="c-api-intervalo">
+              <option value="0">Solo cuando lo pido</option>
+              <option value="15">15 minutos</option>
+              <option value="30">30 minutos</option>
+              <option value="60">1 hora</option>
+              <option value="120">2 horas</option>
+              <option value="240">4 horas</option>
+            </select>
+            <span class="hint">Cada sincronización revisa las publicadas y el estado de las licitaciones que siguen las empresas. Solo corre con el servidor encendido.</span>
+          </label>
+          <label>Licitaciones nuevas por sincronización
+            <span class="campo"><input type="number" id="c-api-detalles" min="20" max="1000" step="10"><i>licit.</i></span>
+            <span class="hint">De cada licitación nueva se pide el detalle una sola vez (2 segundos cada una). La primera carga del catálogo se reparte en varias sincronizaciones.</span>
+          </label>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btn-save-api" type="button">Guardar</button>
+          <button class="btn" id="btn-api-probar" type="button">Probar ticket</button>
+          <button class="btn primary" id="btn-api-sync" type="button">Sincronizar ahora</button>
+          <button class="btn danger ghost" id="btn-api-borrar" type="button">Borrar ticket</button>
+        </div>
+        <pre class="livelog panel-log" id="api-log" hidden></pre>
+      </div>
+
       <div class="panel">
         <h2>Presupuesto disponible</h2>
         <p class="hint">El monto que vale es el de los <b>documentos</b> de la licitación. El bot lo busca en este orden: <b>1)</b> el texto de los adjuntos descargados (PDF, Word y ZIP), puntuando cada monto según las frases que lo rodean y el diccionario; <b>2)</b> si no es concluyente, una IA (Claude o Gemini) revisa los documentos; <b>3)</b> solo si ninguno lo encuentra, se usa el monto de la ficha de Mercado Público, marcado como <b>Poco Confiable</b>. Grados: <b>Muy Confiable</b>, <b>Confiable</b> y <b>Poco Confiable</b>. Siempre puedes corregir el valor a mano desde el detalle de cada licitación.</p>
@@ -424,11 +460,25 @@
               <label>Máx. licitaciones por palabra
                 <span class="campo"><input type="number" id="c-max" min="1" max="200"><i>licit.</i></span>
               </label>
-              <label>Ejecución automática cada
-                <span class="campo"><input type="number" id="c-intervalo" min="0" step="1"><i>horas</i></span>
-                <small class="hint">0 = solo manual</small>
+              <label class="solo-admin">El bot trabaja cada
+                <select id="c-intervalo">
+                  <option value="0">Solo cuando lo ejecuto</option>
+                  <option value="15">15 minutos</option>
+                  <option value="30">30 minutos</option>
+                  <option value="60">1 hora</option>
+                  <option value="120">2 horas</option>
+                  <option value="180">3 horas</option>
+                  <option value="240">4 horas</option>
+                  <option value="360">6 horas</option>
+                </select>
+                <small class="hint">Dentro del horario del bot. Los tramos se retoman solos al encender el servidor.</small>
+              </label>
+              <label class="solo-admin">Licitaciones por tramo
+                <span class="campo"><input type="number" id="c-tramo" min="1" max="30" step="1"><i>licit.</i></span>
+                <small class="hint">Cuántas licitaciones baja sus adjuntos en cada tramo. Pocas y espaciadas evitan el bloqueo de Mercado Público.</small>
               </label>
             </div>
+            <p class="hint" id="api-modo" hidden></p>
           </div>
 
           <div class="bus-sec">

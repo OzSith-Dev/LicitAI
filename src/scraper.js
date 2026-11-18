@@ -11,6 +11,8 @@ import {
 import { orgId } from './contexto.js';
 import { driveEnabled, ensureLicitacionFolder, uploadFile } from './drive.js';
 import { actualizarPresupuesto, ETIQUETA_CONFIANZA } from './presupuesto.js';
+import { terminosDe, cumple } from './texto.js';
+import { pendientesDeAdjuntos } from './catalogo.js';
 
 const BASE = 'https://www.mercadopublico.cl';
 const SEARCH_PAGE = `${BASE}/Home/BusquedaLicitacion`;
@@ -20,23 +22,6 @@ const ESTADO_PUBLICADA = '5';
 const ORDEN_ULTIMAS_PUBLICADAS = '3';
 const POR_PAGINA = 10;
 const MAX_PAGINAS = 40;   // tope de páginas revisadas por palabra clave (400 resultados)
-
-/* Palabras clave: el buscador del sitio trae las licitaciones que tengan CUALQUIERA de las palabras (con
-   "de" en la búsqueda trae casi todas). Por eso se le piden solo las palabras con significado y el bot
-   se queda con las que tienen TODAS en el nombre o la descripción, sin importar tildes, mayúsculas,
-   orden ni plurales simples ("caminos" encuentra "camino"). */
-const VACIAS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'e', 'o', 'u', 'a', 'al', 'en', 'para', 'por', 'con',
-  'sin', 'un', 'una', 'unos', 'unas', 'que', 'se', 'su', 'sus', 'lo', 'le', 'les', 'sobre', 'entre', 'hasta', 'desde']);
-const normalizar = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-export function terminosDe(keyword) {
-  const palabras = normalizar(keyword).split(/[^a-z0-9ñ]+/).filter(p => p && !VACIAS.has(p));
-  return palabras.length ? palabras : normalizar(keyword).split(/\s+/).filter(Boolean);
-}
-const raiz = p => p.length > 4 ? p.replace(/(es|s)$/, '') : p;
-const cumple = (terminos, it) => {
-  const texto = normalizar(`${it.nombre} ${it.descripcion}`);
-  return terminos.every(t => texto.includes(raiz(t)));
-};
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Pausa al azar entre `min` y `max` segundos, como haría una persona; devuelve los segundos esperados.
@@ -139,10 +124,10 @@ async function buscar(frame, keyword, pagina) {
   }, { keyword, pagina, estado: ESTADO_PUBLICADA, orden: ORDEN_ULTIMAS_PUBLICADAS, porPagina: POR_PAGINA });
 }
 
-/** Abre la ficha como ventana emergente (igual que al hacer clic en el resultado). */
+/** Abre la ficha como ventana emergente (igual que al hacer clic en el resultado); sin buscador, va directo. */
 async function abrirFicha(context, frame, url) {
   const httpsUrl = url.replace(/^http:/, 'https:');
-  try {
+  if (frame) try {
     const [popup] = await Promise.all([
       context.waitForEvent('page', { timeout: 15000 }),
       frame.evaluate(u => window.$.Busqueda.verFicha(u), url),
@@ -310,8 +295,11 @@ async function sincronizarDrive(log) {
  */
 export async function runBot({ log = console.log, shouldStop = () => false, progreso = () => {} } = {}) {
   const keywords = getKeywords();
-  if (keywords.length === 0) throw new Error('No hay palabras clave configuradas.');
   const s = getSettings();
+  // Modo API: las licitaciones ya llegaron por la API de Mercado Público (catalogo.js); el bot no busca,
+  // solo baja los adjuntos de un tramo de las pendientes, empezando por las que cierran antes.
+  const modoApi = s.fuenteDatos === 'api';
+  if (!modoApi && keywords.length === 0) throw new Error('No hay palabras clave configuradas.');
   const maxPorKeyword = Math.max(1, Number(s.maxPorKeyword) || 20);
   const reprocesar = s.reprocesar === 'true';
   const espera = { min: Math.max(0, Number(s.esperaMin) || 0), max: 0 };
@@ -320,18 +308,31 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
   const resumen = { encontradas: 0, nuevas: 0, fichas: 0, procesadas: 0, pendientes: 0, documentos: 0, conPresupuesto: 0, errores: 0, enPapelera: 0 };
   const omitidas = new Set();   // ids en la papelera: no se vuelven a capturar
 
+  let tramo = [];
+  if (modoApi) {
+    const pendientes = pendientesDeAdjuntos();
+    tramo = pendientes.slice(0, Math.max(1, Number(s.adjuntosPorTramo) || 8));
+    resumen.encontradas = tramo.length;
+    resumen.enCola = pendientes.length - tramo.length;
+    if (!tramo.length) { log('No hay adjuntos pendientes: las licitaciones y su estado se actualizan solos por la API.'); return resumen; }
+    log(`Tramo de ${tramo.length} licitación(es) con adjuntos pendientes${resumen.enCola ? ` (quedan ${resumen.enCola} para los próximos tramos)` : ''}`);
+  }
+
   const sigiloso = s.sigiloso !== 'false';
   const browser = await (sigiloso ? chromiumSigiloso : chromiumBase).launch(launchOptions());
   if (sigiloso) log('Navegador en modo sigiloso (stealth)');
   try {
     const context = await browser.newContext({ acceptDownloads: true, userAgent: USER_AGENT, locale: 'es-CL' });
+    const porId = new Map(tramo.map(l => [l.id, l]));
+    // El buscador se abre también en modo API, aunque no se busque: la ficha y sus adjuntos se abren desde
+    // él igual que lo haría una persona (mismo recorrido de siempre). Si no carga, se va directo a la ficha.
     const page = await context.newPage();
     log(`Abriendo ${SEARCH_PAGE}`);
-    const frame = await openSearch(page);
+    let frame = null;
+    try { frame = await openSearch(page); } catch (e) { if (!modoApi) throw e; log('   El buscador no cargó; las fichas se abren directo por su código.'); }
 
-    // 1) Búsqueda por cada palabra clave (Publicadas, últimas publicadas primero)
-    const porId = new Map();
-    for (const kw of keywords) {
+    // 1) Búsqueda por cada palabra clave (Publicadas, últimas publicadas primero). Solo sin la API.
+    for (const kw of modoApi ? [] : keywords) {
       if (shouldStop()) break;
       // La paginación del buscador empieza en 1 (pedir la 0 devuelve lo mismo que la 1).
       let pagina = 1, total = 0, revisados = 0;
@@ -368,7 +369,7 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
       log(`"${kw}": ${vistos.size} licitaciones publicadas con todas las palabras (${terminos.join(' + ')}; revisadas ${revisados} de ${total} resultados)`);
       registrarProcesoBusqueda(kw, vistos.size);
     }
-    resumen.encontradas = porId.size;
+    if (!modoApi) resumen.encontradas = porId.size;
     resumen.enPapelera = omitidas.size;
     if (omitidas.size) log(`⊘ ${omitidas.size} resultado(s) omitido(s) porque están en la papelera`);
 
@@ -417,6 +418,8 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
           log('   ✗ Mercado Público bloqueó los adjuntos (403, verificación anti-bots). Se siguen leyendo las fichas; los adjuntos quedan pendientes.');
           setProceso(lic.id, 'pendiente', MSG_BLOQUEO);
           resumen.pendientes++;
+          // Con la API la ficha ya está completa: no vale la pena seguir visitando el sitio en este tramo
+          if (modoApi) { log('   El tramo termina aquí; el resto queda para el siguiente.'); await ficha?.close().catch(() => {}); break; }
         } else {
           resumen.errores++;
           log(`   ✗ Error: ${e.message.split('\n')[0]}`);

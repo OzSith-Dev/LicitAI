@@ -29,6 +29,8 @@ import { horarioServidor, horarioBot, normalizarHorario, validarVentanaBot } fro
 import { consumoEmpresas, getCostos, setCostos, setPrecioEmpresa, listGastos, agregarGasto, eliminarGasto } from './consumo.js';
 import { runState, startRun, stopRun, scheduleRuns } from './runner.js';
 import { montarApiBot } from './bot-api.js';
+import { apiConfigurada, probarApi } from './chilecompra.js';
+import { estadoCatalogo, sincronizarCatalogo, emparejarEmpresa, seguimientoDe, pendientesDeAdjuntos } from './catalogo.js';
 
 function wrapAuth(fn) {
   return (req, res) => { try { fn(req, res); } catch (e) { res.status(400).json({ error: e.message, codigo: e.codigo }); } };
@@ -271,8 +273,11 @@ app.delete('/api/empresas/gastos/:id', soloPropietario, wrap((req, res) => { eli
 // --- Licitaciones ---
 app.get('/api/licitaciones', (req, res) => {
   gestionarVencidas();
-  const lics = listLicitaciones().map(l => ({
+  const lista = listLicitaciones();
+  const seguimiento = seguimientoDe(lista.map(l => l.id));   // cambios de estado y resultado, según la API
+  const lics = lista.map(l => ({
     ...l,
+    seguimiento: seguimiento[l.id] || null,
     documentos: l.documentos.map(d => ({
       ...d,
       local_url: d.local_path ? '/adjuntos/' + path.relative(DOWNLOADS_DIR, d.local_path).split(path.sep).map(encodeURIComponent).join('/') : null,
@@ -400,7 +405,10 @@ app.get('/api/config', (req, res) => {
     esperaMin: Number(s.esperaMin),
     esperaMax: Number(s.esperaMax),
     sigiloso: s.sigiloso !== 'false',
-    intervaloHoras: Number(s.intervaloHoras),
+    intervaloMin: Number(s.intervaloMin) || 0,
+    adjuntosPorTramo: Number(s.adjuntosPorTramo) || 8,
+    // Con la API de Mercado Público el bot no busca: solo baja adjuntos por tramos
+    api: { activa: apiConfigurada(), ultimaSync: s.apiUltimaSync || null, pendientes: apiConfigurada() ? pendientesDeAdjuntos().length : 0 },
     horarioServidor: horarioServidor(),
     horarioBot: horarioBot(),
     driveClientId: s.driveClientId,
@@ -424,10 +432,11 @@ app.get('/api/config', (req, res) => {
 
 // Ajustes de la empresa que solo cambia un administrador; los del servicio (IA y app de Google), solo el propietario.
 // El resto, como las búsquedas, lo puede cambiar cualquier usuario.
-const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloHoras', 'horarioBot'];
+const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloMin', 'adjuntosPorTramo', 'horarioBot'];
 const CONFIG_PROPIETARIO = ['driveClientId', 'driveClientSecret', 'iaProveedor', 'anthropicApiKey', 'borrarAnthropicApiKey', 'iaModelo',
   'geminiApiKey', 'borrarGeminiApiKey', 'geminiModelo',
-  'correoProveedor', 'cfAccountId', 'cfApiToken', 'msTenantId', 'msClientId', 'msClientSecret', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto', 'horarioServidor'];
+  'correoProveedor', 'cfAccountId', 'cfApiToken', 'msTenantId', 'msClientId', 'msClientSecret', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto', 'horarioServidor',
+  'chilecompraTicket', 'borrarChilecompraTicket', 'apiIntervaloMin', 'apiDetallesPorTramo'];
 app.put('/api/config', wrap((req, res) => {
   const b = req.body;
   if (!req.usuario.es_propietario && CONFIG_PROPIETARIO.some(k => b[k] !== undefined)) {
@@ -441,6 +450,7 @@ app.put('/api/config', wrap((req, res) => {
     if (kws.length > getKeywords().length) verificarLimite('palabras', kws.length);
     setSetting('keywords', JSON.stringify(kws));
     sincronizarBusquedas();
+    if (apiConfigurada()) emparejarEmpresa();   // las que ya están en el catálogo aparecen de inmediato
   }
   if (b.maxPorKeyword != null) setSetting('maxPorKeyword', Math.min(200, Math.max(1, Number(b.maxPorKeyword) || 20)));
   if (b.reprocesar != null) setSetting('reprocesar', Boolean(b.reprocesar));
@@ -453,7 +463,14 @@ app.put('/api/config', wrap((req, res) => {
     setSetting('esperaMin', min);
     setSetting('esperaMax', max);
   }
-  if (b.intervaloHoras != null) { setSetting('intervaloHoras', Math.max(0, Number(b.intervaloHoras) || 0)); scheduleRuns(); }
+  // Tramos del bot de la empresa: cada cuántos minutos trabaja (0 = solo manual) y cuántas licitaciones por tramo
+  if (b.intervaloMin != null) { const m = Math.round(Number(b.intervaloMin) || 0); setSetting('intervaloMin', m <= 0 ? 0 : Math.min(1440, Math.max(10, m))); }
+  if (b.adjuntosPorTramo != null) setSetting('adjuntosPorTramo', Math.min(30, Math.max(1, Math.round(Number(b.adjuntosPorTramo) || 8))));
+  // API de Mercado Público (servicio)
+  if (b.chilecompraTicket) setSetting('chilecompraTicket', String(b.chilecompraTicket).trim());
+  if (b.borrarChilecompraTicket) setSetting('chilecompraTicket', '');
+  if (b.apiIntervaloMin != null) { const m = Math.round(Number(b.apiIntervaloMin) || 0); setSetting('apiIntervaloMin', m <= 0 ? 0 : Math.min(720, Math.max(10, m))); }
+  if (b.apiDetallesPorTramo != null) setSetting('apiDetallesPorTramo', Math.min(1000, Math.max(20, Math.round(Number(b.apiDetallesPorTramo) || 300))));
   if (b.horarioServidor != null) setSetting('horarioServidor', JSON.stringify(normalizarHorario(b.horarioServidor)));
   if (b.horarioBot != null) setSetting('horarioBot', JSON.stringify(validarVentanaBot(b.horarioBot)));
   if (b.driveRuta != null) setSetting('driveRuta', String(b.driveRuta).trim() || 'MercadoPublico/Licitaciones');
@@ -480,6 +497,16 @@ app.put('/api/config', wrap((req, res) => {
   if (b.registroAbierto != null) setSetting('registroAbierto', Boolean(b.registroAbierto));
   res.json({ ok: true });
 }));
+
+// --- API de Mercado Público: catálogo, seguimiento de estados y tramos de sincronización (propietario) ---
+app.get('/api/catalogo', soloPropietario, (req, res) => res.json(estadoCatalogo()));
+app.post('/api/catalogo/sincronizar', soloPropietario, wrap((req, res) => {
+  if (!apiConfigurada()) throw new Error('Primero guarda el ticket de la API de Mercado Público.');
+  if (estadoCatalogo().corriendo) throw new Error('Ya hay una sincronización en curso.');
+  sincronizarCatalogo().catch(e => console.error('[API] Sincronización:', e.message));
+  res.json(estadoCatalogo());
+}));
+app.post('/api/catalogo/probar', soloPropietario, wrap(async (req, res) => res.json(await probarApi())));
 
 // --- Papelera (licitaciones vencidas) ---
 // --- Búsquedas (pestañas por palabra clave) ---

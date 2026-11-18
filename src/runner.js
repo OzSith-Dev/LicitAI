@@ -1,8 +1,10 @@
-import { getSettings, gestionarVencidas, listOrganizaciones, crearEjecucion, cerrarEjecucion } from './db.js';
+import { getSettings, setSetting, gestionarVencidas, listOrganizaciones, crearEjecucion, cerrarEjecucion } from './db.js';
 import { conOrg, orgId } from './contexto.js';
 import { runBot } from './scraper.js';
 import { getPlan, verificarConsumo } from './planes.js';
-import { horarioBot, dentroDeHorario } from './horario.js';
+import { horarioBot, horarioServidor, dentroDeHorario } from './horario.js';
+import { apiConfigurada } from './chilecompra.js';
+import { sincronizarCatalogo, estadoCatalogo, emparejarEmpresa, pendientesDeAdjuntos } from './catalogo.js';
 
 // Estado de la ejecución de cada empresa, consultado por la app web. El bot atiende a una empresa a la
 // vez (un solo navegador en el servidor): las demás esperan en la cola.
@@ -16,7 +18,7 @@ const estados = new Map();
 const cola = [];
 let ocupado = false;
 let ultimoContactoBot = 0;
-const timers = new Map();
+let reloj = null;
 const MARGEN_APAGADO_MIN = 15;   // las automáticas no parten justo antes del apagado
 // El horario de cada empresa queda fijo al arrancar: un cambio rige desde el siguiente reinicio
 const horarios = new Map();
@@ -62,6 +64,10 @@ export function startRun(origen = 'manual') {
   const plan = getPlan();
   if (!['prueba', 'activa'].includes(plan.estado)) throw new Error('La suscripción no está activa; el bot no puede ejecutarse.');
   verificarConsumo();
+  // Con la API de Mercado Público el bot ya no busca: recibe las licitaciones que calzan con las palabras
+  // clave y solo baja sus adjuntos. El modo viaja en los ajustes para que también lo sepa el bot remoto.
+  setSetting('fuenteDatos', apiConfigurada() ? 'api' : 'bot');
+  if (apiConfigurada()) emparejarEmpresa();
   Object.assign(s, { enCola: true, detener: false, log: [], inicio: null, resumen: null, progreso: null });
   if (ocupado) s.log.push(`[${hora()}] En cola: el bot está atendiendo otra búsqueda; empezará en cuanto termine.`);
   else if (BOT_REMOTO && !botConectado()) s.log.push(`[${hora()}] En cola: el bot remoto no está conectado; empezará en cuanto se conecte.`);
@@ -101,7 +107,7 @@ function finalizar(s, resumen) {
   const log = s.anotar;
   log(`Fin: ${resumen.encontradas} encontradas · ${resumen.fichas} fichas leídas · ${resumen.procesadas} con adjuntos descargados`
     + ` · ${resumen.pendientes} con adjuntos pendientes · ${resumen.documentos} documentos · ${resumen.conPresupuesto} con presupuesto · ${resumen.errores} errores`);
-  if (resumen.encontradas > resumen.fichas + resumen.errores) log(`(${resumen.encontradas - resumen.fichas - resumen.errores} ya estaban completas de ejecuciones anteriores)`);
+  if (resumen.enCola === undefined && resumen.encontradas > resumen.fichas + resumen.errores) log(`(${resumen.encontradas - resumen.fichas - resumen.errores} ya estaban completas de ejecuciones anteriores)`);
   const v = gestionarVencidas();
   if (v.movidas) log(`🗑 ${v.movidas} licitación(es) vencida(s) pasaron a la papelera`);
   if (v.borradas) log(`🗑 ${v.borradas} licitación(es) vencida(s) sin ★ se borraron automáticamente`);
@@ -194,16 +200,49 @@ if (BOT_REMOTO) {
   }, 60_000).unref();
 }
 
-/** Programa las ejecuciones automáticas de cada empresa (cada N horas; 0 = desactivado). */
-export function scheduleRuns() {
-  for (const t of timers.values()) clearInterval(t);
-  timers.clear();
+/* ---------- Tramos automáticos ---------- */
+
+const ahoraIso = () => new Date().toLocaleString('sv-SE').replace(' ', 'T');
+/** ¿Pasaron al menos `minutos` desde `iso`? (sin registro previo, sí) */
+const cumplido = (iso, minutos) => !iso || Date.now() - new Date(iso).getTime() >= minutos * 60_000;
+
+/**
+ * Se revisa una vez por minuto. Los tramos se cuentan desde la última vez registrada en la base, así que
+ * sobreviven a los reinicios: al encender el servidor se retoma lo que quedó atrasado durante el apagado.
+ *   - Servicio (propietario): sincronización con la API de Mercado Público cada `apiIntervaloMin`.
+ *   - Cada empresa (su administrador): el bot baja adjuntos cada `intervaloMin`, dentro de su ventana horaria.
+ */
+function revisarTramos() {
+  const ahora = new Date();
+  try {
+    const min = Number(getSettings().apiIntervaloMin) || 0;
+    if (apiConfigurada() && min > 0 && !estadoCatalogo().corriendo && dentroDeHorario(horarioServidor(), ahora, 5)
+      && cumplido(getSettings().apiUltimaSync, min)) {
+      sincronizarCatalogo().catch(e => console.error('[API] Sincronización:', e.message));
+    }
+  } catch (e) { console.error('[API] Tramo de sincronización:', e.message); }
+
   for (const o of listOrganizaciones()) {
-    const horas = conOrg(o.id, () => Number(getSettings().intervaloHoras) || 0);
-    if (horas <= 0) continue;
-    timers.set(o.id, setInterval(() => conOrg(o.id, () => {
-      if (!dentroDeHorario(horarioVigente(o.id), new Date(), MARGEN_APAGADO_MIN)) return;
-      try { startRun('programada').catch(() => {}); } catch (e) { console.log(`[org ${o.id}] Ejecución automática omitida: ${e.message}`); }
-    }), horas * 3600 * 1000));
+    conOrg(o.id, () => {
+      try {
+        const min = Number(getSettings().intervaloMin) || 0;
+        const s = estadoDe(o.id);
+        if (min <= 0 || s.corriendo || s.enCola) return;
+        if (!dentroDeHorario(horarioVigente(o.id), ahora, MARGEN_APAGADO_MIN) || !cumplido(getSettings().ultimaAuto, min)) return;
+        if (!['prueba', 'activa'].includes(getPlan().estado)) return;
+        // Con la API, un tramo sin adjuntos pendientes no abre el navegador ni gasta minutos del plan
+        if (apiConfigurada()) { emparejarEmpresa(); if (!pendientesDeAdjuntos().length) return; }
+        setSetting('ultimaAuto', ahoraIso());
+        startRun('programada').catch(() => {});
+      } catch (e) { console.log(`[org ${o.id}] Ejecución automática omitida: ${e.message}`); }
+    });
   }
+}
+
+/** Activa la revisión de tramos (sincronización con la API y bot de cada empresa). */
+export function scheduleRuns() {
+  if (reloj) return;
+  reloj = setInterval(revisarTramos, 60_000);
+  reloj.unref?.();
+  setTimeout(revisarTramos, 15_000).unref?.();   // al encender: lo atrasado parte casi de inmediato
 }

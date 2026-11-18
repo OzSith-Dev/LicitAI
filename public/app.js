@@ -331,6 +331,28 @@ function confirmar({ titulo, html, aceptar = 'Aceptar', tipo = 'peligro', altern
 }
 $('#dlg-confirm').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close('no'); });
 
+// Estado según Mercado Público (lo actualiza la API): solo se destaca cuando ya no está publicada
+const ESTADO_MP = { 6: ['Cerrada', 'warn'], 7: ['Desierta', 'danger'], 8: ['Adjudicada', 'ok'], 18: ['Revocada', 'danger'], 19: ['Suspendida', 'warn'] };
+const estadoMp = l => (l.estado_codigo && l.estado_codigo !== 5 ? ESTADO_MP[l.estado_codigo] || [l.estado || 'Otro estado', 'info'] : null);
+const yaCerro = l => Boolean(estadoMp(l)) || cierreInfo(l.fecha_cierre).dias < 0;
+
+function seguimientoHtml(l) {
+  const e = estadoMp(l);
+  const s = l.seguimiento;
+  if (!e && !s?.eventos.length) return '';
+  const fecha = iso => iso ? new Date(iso.replace(' ', 'T')).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const a = s?.adjudicacion;
+  const monto = n => `${a.moneda === 'CLP' ? '$' : a.moneda + ' '}${Number(n).toLocaleString('es-CL')}`;
+  return `<div class="caja seguimiento"><h4>Seguimiento</h4><div class="caja-scroll">
+    <p class="seg-estado">Estado en Mercado Público: <span class="pill ${e ? e[1] : 'ok'}">${esc(e ? e[0] : 'Publicada')}</span>${l.estado_desde && e ? ` <small>desde el ${esc(fecha(l.estado_desde))}</small>` : ''}</p>
+    ${a ? `<p class="seg-adj">${a.oferentes != null ? `${a.oferentes} oferente(s). ` : ''}${a.urlActa ? `<a href="${esc(a.urlActa)}" target="_blank" rel="noopener">Ver acta de adjudicación</a>` : ''}</p>
+      ${a.ganadores.length ? `<table>${a.ganadores.slice(0, 8).map(g => `<tr><td>${esc(g.nombre)}<br><small>${esc(g.rut)} · ${g.items} ítem(s)</small></td><td class="num">${g.monto ? esc(monto(g.monto)) : '—'}</td></tr>`).join('')}</table>
+      ${a.ganadores.length > 8 ? `<p class="hint">y ${a.ganadores.length - 8} proveedor(es) más en el acta.</p>` : ''}` : ''}` : ''}
+    ${s?.eventos.length ? `<ul class="seg-eventos">${s.eventos.slice().reverse().map(ev => `<li><small>${esc(fecha(ev.fecha))}</small> ${ev.tipo === 'cierre'
+      ? `Cambió la fecha de cierre: ${esc(fecha(ev.antes))} → <b>${esc(fecha(ev.despues))}</b>` : `${esc(ev.antes)} → <b>${esc(ev.despues)}</b>`}</li>`).join('')}</ul>` : ''}
+  </div></div>`;
+}
+
 function filtradas() {
   const texto = plano($('#f-texto').value.trim());
   const kw = tabActiva;
@@ -339,8 +361,9 @@ function filtradas() {
   const list = licitaciones.filter(l => {
     if (fConf && grupoConf(l) !== fConf) return false;
     const c = cierreInfo(l.fecha_cierre);
-    if (cierre === 'vigentes' && c.dias < 0) return false;
-    if ((cierre === '7' || cierre === '3') && (c.dias < 0 || c.dias > Number(cierre))) return false;
+    if (cierre === 'vigentes' && yaCerro(l)) return false;
+    if (cierre === 'seguimiento' && !yaCerro(l)) return false;
+    if ((cierre === '7' || cierre === '3') && (yaCerro(l) || c.dias > Number(cierre))) return false;
     if (kw && !l.keywords.includes(kw)) return false;
     if (fav && !l.favorita) return false;
     if (texto && !texto.split(/\s+/).every(t => l._busqueda.includes(t))) return false;
@@ -386,7 +409,7 @@ const svg = d => `<svg viewBox="0 0 20 20" aria-hidden="true">${d}</svg>`;
 
 function renderStats() {
   const base = licitaciones.filter(enTab);   // los indicadores siguen a la pestaña activa
-  const vigentes = base.filter(l => cierreInfo(l.fecha_cierre).dias >= 0);
+  const vigentes = base.filter(l => !yaCerro(l));
   const urgentes = vigentes.filter(l => cierreInfo(l.fecha_cierre).dias <= 3);
   const favs = base.filter(l => l.favorita).length;
   const docsTot = base.reduce((n, l) => n + l.documentos.length, 0);
@@ -569,6 +592,7 @@ function detalleHtml(l) {
   return `<div class="fila-det">
     <div class="det-col">
       ${resumenProyecto(l)}
+      ${seguimientoHtml(l)}
       ${l.error ? `<p class="doc-err">${esc(l.error)}</p>` : ''}
       ${detalle.length ? `<div class="caja detalle"><h4>Ficha</h4><div class="caja-scroll"><table>${detalle.map(([k, v]) => fuente?.tipo === 'ficha' && fuente.campo === k
         ? `<tr class="es-fuente" data-fuente><td>${esc(k)} <span class="fuente-tag">$ Origen</span></td><td>${esc(v)}</td></tr>`
@@ -588,7 +612,9 @@ function detalleHtml(l) {
 }
 
 function fila(l) {
-  const c = cierreInfo(l.fecha_cierre);
+  const mp = estadoMp(l);
+  // Si Mercado Público ya informó otro estado (adjudicada, desierta…), ese reemplaza a la cuenta regresiva
+  const c = mp ? { txt: `${mp[0]} en Mercado Público`, corto: mp[0], cls: mp[1], dias: -1 } : cierreInfo(l.fecha_cierre);
   const [pTxt, pCls] = PROCESO[l.proceso] || [l.proceso, ''];
   const open = abiertos.has(l.id);
   const conDocs = l.documentos.filter(d => d.local_url || d.drive_url).length;
@@ -991,10 +1017,17 @@ async function loadConfig() {
   renderKeywords();
   if (!busquedas.length) loadBusquedas();   // al entrar directo a esta vista aún no hay pestañas: sin ellas no se conocen los colores
   $('#c-max').value = c.maxPorKeyword;
-  $('#c-intervalo').value = c.intervaloHoras;
+  // Tramo guardado que no está entre las opciones (p. ej. 5 horas de una versión anterior): se agrega
+  const sel = $('#c-intervalo');
+  if (![...sel.options].some(o => Number(o.value) === c.intervaloMin)) sel.add(new Option(`${c.intervaloMin} minutos`, c.intervaloMin));
+  sel.value = c.intervaloMin;
+  $('#c-tramo').value = c.adjuntosPorTramo;
+  $('#api-modo').hidden = !c.api?.activa;
+  if (c.api?.activa) $('#api-modo').textContent = `Las licitaciones y su estado llegan por la API de Mercado Público${c.api.ultimaSync ? ` (última actualización: ${new Date(c.api.ultimaSync).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })})` : ''}. El bot solo baja adjuntos: hay ${c.api.pendientes} licitación(es) esperando.`;
+  if (esPropietario()) loadApi();
   pintarHorario('hb', c.horarioBot);
   pintarHorario('hs', c.horarioServidor);
-  $('#hs-resumen').textContent = `Servidor encendido de ${c.horarioServidor.desde} a ${c.horarioServidor.hasta}. La ejecución automática parte contando desde el encendido, así que el intervalo debe ser menor que la ventana.`;
+  $('#hs-resumen').textContent = `Servidor encendido de ${c.horarioServidor.desde} a ${c.horarioServidor.hasta}. Los tramos automáticos se cuentan desde la última ejecución y se retoman al encender.`;
   $('#c-reprocesar').checked = c.reprocesar;
   $('#c-auto-borrar').checked = c.autoBorrarVencidas;
   $('#c-sigiloso').checked = c.sigiloso;
@@ -1062,8 +1095,10 @@ async function guardarBusqueda() {
   if (pendiente && !keywords.includes(pendiente)) { keywords.push(pendiente); $('#kw-input').value = ''; renderKeywords(); }
   await api('/api/config', {
     method: 'PUT',
-    body: { keywords, maxPorKeyword: $('#c-max').value, intervaloHoras: $('#c-intervalo').value, reprocesar: $('#c-reprocesar').checked, sigiloso: $('#c-sigiloso').checked,
-      esperaMin: $('#c-espera-min').value, esperaMax: $('#c-espera-max').value },
+    body: { keywords, maxPorKeyword: $('#c-max').value, reprocesar: $('#c-reprocesar').checked, sigiloso: $('#c-sigiloso').checked,
+      esperaMin: $('#c-espera-min').value, esperaMax: $('#c-espera-max').value,
+      // Los tramos del bot los define solo un administrador
+      ...(document.body.classList.contains('es-admin') ? { intervaloMin: $('#c-intervalo').value, adjuntosPorTramo: $('#c-tramo').value } : {}) },
   });
   busquedaSinGuardar = false;
 }
@@ -1115,6 +1150,63 @@ $('#btn-connect').addEventListener('click', async () => {
 $('#btn-disconnect').addEventListener('click', async () => {
   await api('/api/drive/disconnect', { method: 'POST' });
   flash('Google Drive desconectado.');
+  loadConfig();
+});
+
+/* ---------- API de Mercado Público (propietario) ---------- */
+let apiTimer = null;
+async function loadApi() {
+  let e;
+  try { e = await api('/api/catalogo'); } catch { return; }
+  const fecha = iso => new Date(iso).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
+  const r = e.ultimoResumen;
+  $('#api-status').className = 'drive-status' + (e.configurada ? ' ok' : '');
+  $('#api-status').innerHTML = !e.configurada
+    ? 'Sin ticket: el bot busca en el sitio de Mercado Público.'
+    : `${e.corriendo
+      ? `Sincronizando: ${esc(e.fase)}${e.total ? ` (${e.hechos} de ${e.total})` : ''}`
+      : `Ticket activo${e.ticketDesdeEntorno ? ' (definido en el servidor)' : ''}. ${e.ultimaSync ? `Última sincronización: ${esc(fecha(e.ultimaSync))}` : 'Aún no se ha sincronizado'}`}
+      · ${e.catalogo.publicadas.toLocaleString('es-CL')} publicadas en el catálogo (${e.catalogo.conDetalle.toLocaleString('es-CL')} con detalle)
+      · ${e.usoHoy.toLocaleString('es-CL')} de ${e.topeDiario.toLocaleString('es-CL')} solicitudes usadas hoy
+      ${r && !e.corriendo ? `<br><small>${r.error ? `Terminó con un problema: ${esc(r.error)}. ` : ''}${r.detalles} detalles, ${r.cambiosEstado} cambio(s) de estado, ${r.nuevasEmpresas} licitación(es) nueva(s) para las empresas.</small>` : ''}`;
+  if (document.activeElement !== $('#c-api-intervalo')) $('#c-api-intervalo').value = e.intervaloMin;
+  if (document.activeElement !== $('#c-api-detalles')) $('#c-api-detalles').value = e.detallesPorTramo;
+  $('#c-api-ticket').placeholder = e.configurada ? 'Ticket guardado (escribe otro para cambiarlo)' : 'Pega aquí el ticket';
+  $('#btn-api-sync').disabled = !e.configurada || e.corriendo;
+  $('#btn-api-borrar').hidden = !e.configurada || e.ticketDesdeEntorno;
+  $('#api-log').hidden = !e.log.length;
+  $('#api-log').textContent = e.log.join('\n');
+  clearTimeout(apiTimer);
+  // Mientras sincroniza se refresca solo; al terminar, también el listado
+  if (e.corriendo) apiTimer = setTimeout(loadApi, 3000);
+  else if (loadApi.corria) loadLicitaciones({ forzar: true });
+  loadApi.corria = e.corriendo;
+}
+$('#btn-save-api').addEventListener('click', async () => {
+  try {
+    await api('/api/config', { method: 'PUT', body: { chilecompraTicket: $('#c-api-ticket').value, apiIntervaloMin: $('#c-api-intervalo').value, apiDetallesPorTramo: $('#c-api-detalles').value } });
+    $('#c-api-ticket').value = '';
+    flash('Configuración de la API guardada.');
+    loadConfig();
+  } catch (e) { flash(e.message, true); }
+});
+$('#btn-api-probar').addEventListener('click', async () => {
+  try {
+    if ($('#c-api-ticket').value.trim()) await api('/api/config', { method: 'PUT', body: { chilecompraTicket: $('#c-api-ticket').value } });
+    $('#c-api-ticket').value = '';
+    await api('/api/catalogo/probar', { method: 'POST' });
+    flash('El ticket funciona.');
+  } catch (e) { flash(e.message, true); }
+  loadApi();
+});
+$('#btn-api-sync').addEventListener('click', async () => {
+  try { await api('/api/catalogo/sincronizar', { method: 'POST' }); flash('Sincronización iniciada.'); } catch (e) { flash(e.message, true); }
+  loadApi();
+});
+$('#btn-api-borrar').addEventListener('click', async () => {
+  if (!await confirmar({ titulo: 'Borrar ticket', html: 'Sin ticket, el bot vuelve a buscar en el sitio de Mercado Público y el estado de las licitaciones deja de actualizarse.', aceptar: 'Borrar' })) return;
+  await api('/api/config', { method: 'PUT', body: { borrarChilecompraTicket: true } });
+  flash('Ticket borrado.');
   loadConfig();
 });
 

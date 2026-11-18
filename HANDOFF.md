@@ -187,3 +187,18 @@ LicitAI es el proyecto **maestro**. Un cliente con instalación propia es un clo
 Traer las mejoras del maestro a una copia: `git pull upstream main && npm install`, y reiniciar la app.
 Si un cliente necesita algo que no existe, se programa en el maestro (configurable) y después se trae a la copia.
 
+
+## API de Mercado Público — Fase 1 (18-11-2026)
+
+Motivo: el buscador con navegador era lento, veía solo lo que calzaba con cada palabra y terminaba bloqueado por reCAPTCHA. La API oficial entrega lo mismo sin bloqueo, más los cambios de estado.
+
+- `src/chilecompra.js`: cliente v1 (licitaciones). Una solicitud a la vez, 2 s de separación, reintento ante el código 10500 ("peticiones simultáneas"), contador diario propio (la API no informa la cuota) con tope en 9.000.
+- `src/catalogo.js`: tablas globales `mp_licitaciones` y `mp_eventos`. `sincronizarCatalogo()` hace: publicadas (1 solicitud) → seguimiento de las que alguna empresa tiene (detalle solo de las que salieron de publicadas o aparecen en las listas diarias de adjudicadas, desiertas, revocadas y suspendidas) → detalle de las nuevas por tandas → cruce con las palabras de cada empresa (`emparejarEmpresa()`, sin API).
+- `licitaciones` suma `estado_codigo`, `estado_desde` y `fuente`. Las filas que entran por la API quedan con `proceso = 'pendiente'` para que el bot baje sus adjuntos.
+- `src/runner.js`: un reloj por minuto reemplaza a los `setInterval` por empresa. Tramos persistentes: `apiUltimaSync` (servicio) y `ultimaAuto` (empresa). Un tramo sin adjuntos pendientes no abre el navegador.
+- `src/scraper.js`: con `fuenteDatos = 'api'` no busca; toma `adjuntosPorTramo` pendientes ordenadas por cierre. Abre el buscador una vez (sin buscar) para llegar a la ficha y a los adjuntos por el mismo recorrido de siempre; si el buscador no carga, entra directo a la ficha por código (`DetailsAcquisition.aspx?idlicitacion=`, probado). Si el sitio bloquea, corta el tramo.
+- Sin verificar: la descarga de adjuntos en modo API (el 18-11-2026 el equipo de desarrollo recibía 403 de reCAPTCHA en la ventana de adjuntos, igual que antes del cambio), el bot remoto con la foto nueva y la interfaz en un navegador.
+- Las favoritas ya no pasan solas a la papelera al cerrar (quedan en seguimiento).
+- Medición del 18-11-2026 (script `scripts/fase0-api.mjs`): 5.056 publicadas, 460 nuevas por día, detalle en 1,3 s. La API no entrega adjuntos. La primera carga del catálogo (unas 5.000) se reparte en varias sincronizaciones.
+
+Pendiente: Compra Ágil (API v2, horas en hora de Chile aunque vienen marcadas como UTC), alertas por correo, filtros por región/organismo/rubro (los datos ya están en `mp_licitaciones.detalle_json`).

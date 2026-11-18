@@ -39,6 +39,26 @@ Para ejecutarlo desde cron sin la web: `npm run bot`.
 
 Para correr el bot en otra máquina (por ejemplo, en Docker en un servidor en Chile) y dejar la web en cualquier parte, ver [BOT-REMOTO.md](BOT-REMOTO.md).
 
+## API de Mercado Público (recomendado)
+
+Con un ticket de la [API de ChileCompra](https://www.chilecompra.cl/api/) (gratis, se pide con Clave Única) la app deja de buscar con el navegador:
+
+- **Licitaciones nuevas**: una sincronización trae todas las publicadas y pide el detalle de cada una una sola vez. Cada empresa ve las que calzan con sus palabras clave (las más recientes, hasta el máximo por palabra).
+- **Seguimiento**: el estado (publicada, cerrada, adjudicada, desierta, revocada, suspendida) y la fecha de cierre de las licitaciones ya capturadas se actualizan solos, sin repetir la búsqueda. Las ★ favoritas no pasan a la papelera al cerrar: quedan en el listado (filtro *En seguimiento*) con su resultado, el acta y los proveedores adjudicados.
+- **Bot**: solo baja adjuntos, por tramos (por ejemplo 8 licitaciones cada 2 horas), empezando por las que cierran antes. Pocas visitas y espaciadas reducen el bloqueo anti-bots del sitio.
+
+Dónde se configura:
+
+| Qué | Quién | Dónde |
+|---|---|---|
+| Ticket, cada cuánto se sincroniza y cuántas licitaciones nuevas por sincronización | Propietario del servicio | Configuración → API de Mercado Público (o `CHILECOMPRA_TICKET` en `.env`) |
+| Cada cuánto trabaja el bot y cuántas licitaciones por tramo | Administrador de cada empresa | Buscador → Alcance |
+| Ventana horaria del bot | Administrador de cada empresa | Configuración → Horario del bot |
+
+Los tramos se cuentan desde la última ejecución guardada, así que sobreviven a los reinicios: al encender el servidor se retoma lo atrasado. La API permite 10.000 solicitudes al día por ticket; la app se detiene en 9.000 y muestra el consumo del día.
+
+Sin ticket todo funciona como antes: el bot busca en el sitio por cada palabra clave.
+
 ## Conectar Google Drive
 
 1. En [Google Cloud Console](https://console.cloud.google.com/) crea un proyecto y habilita **Google Drive API**.
@@ -66,12 +86,15 @@ Si la ficha y los documentos no coinciden, la app lo marca con "!". En el detall
 ## Estructura
 
 ```
-src/scraper.js   bot Playwright (búsqueda, ficha, adjuntos)
+src/chilecompra.js  cliente de la API de Mercado Público (una solicitud a la vez, conteo diario)
+src/catalogo.js  catálogo por API: licitaciones nuevas, seguimiento de estados y cruce con palabras clave
+src/texto.js     coincidencia de palabras clave
+src/scraper.js   bot Playwright (adjuntos; sin ticket también busca y lee la ficha)
 src/drive.js     OAuth2 + subida a Google Drive
 src/presupuesto.js  extracción del presupuesto (ficha, texto de documentos, IA)
 src/ia.js        proveedores de IA (Claude y Gemini) con el mismo formato de respuesta
 src/db.js        SQLite (licitaciones, documentos, configuración, ejecuciones)
-src/runner.js    ejecución única + programación periódica
+src/runner.js    cola de ejecuciones y tramos automáticos (sincronización con la API y bot de cada empresa)
 src/server.js    API REST y servidor de la app web
 public/          interfaz web
 data/            base de datos y adjuntos descargados (no versionar)

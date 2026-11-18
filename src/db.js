@@ -120,6 +120,40 @@ db.exec(`
     resumen    TEXT,
     log        TEXT
   );
+
+  -- Catálogo de Mercado Público alimentado por la API oficial (catalogo.js). Es común a todas las empresas:
+  -- cada una ve en "licitaciones" solo las que calzan con sus palabras clave.
+  CREATE TABLE IF NOT EXISTS mp_licitaciones (
+    codigo             TEXT PRIMARY KEY,
+    nombre             TEXT,
+    descripcion        TEXT,
+    estado_codigo      INTEGER,      -- 5 publicada, 6 cerrada, 7 desierta, 8 adjudicada, 18 revocada, 19 suspendida
+    estado             TEXT,         -- nombre del estado tal como lo entrega la API
+    organismo          TEXT,
+    region             TEXT,
+    tipo               TEXT,
+    moneda             TEXT,
+    monto_estimado     REAL,
+    fecha_publicacion  TEXT,
+    fecha_cierre       TEXT,
+    fecha_adjudicacion TEXT,
+    texto              TEXT,         -- nombre + descripción normalizados, para buscar palabras clave
+    detalle_json       TEXT,         -- respuesta de la API, sin correos ni teléfonos
+    adjudicacion_json  TEXT,         -- resumen del resultado: oferentes, acta y ganadores
+    detalle_at         TEXT,         -- última vez que se pidió el detalle
+    vista_at           TEXT,         -- última vez que apareció entre las publicadas
+    creada             TEXT DEFAULT (datetime('now','localtime'))
+  );
+  -- Historial de seguimiento: cambios de estado y de fecha de cierre
+  CREATE TABLE IF NOT EXISTS mp_eventos (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo  TEXT NOT NULL,
+    fecha   TEXT DEFAULT (datetime('now','localtime')),
+    tipo    TEXT NOT NULL,           -- estado | cierre
+    antes   TEXT,
+    despues TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_mp_eventos_codigo ON mp_eventos (codigo, id);
 `);
 
 /* ---------- Migraciones ---------- */
@@ -136,6 +170,8 @@ const columnasDe = tabla => new Set(db.prepare(`PRAGMA table_info(${tabla})`).al
     ['papelera_desde', 'TEXT'], ['conservar', 'INTEGER DEFAULT 0'],
     // Motivo de estar en la papelera: 'vencida' (automático) o 'manual' (el usuario la quitó del listado)
     ['papelera_motivo', 'TEXT'],
+    // Seguimiento por la API: código numérico del estado, desde cuándo lo tiene y origen de la fila (api | bot)
+    ['estado_codigo', 'INTEGER'], ['estado_desde', 'TEXT'], ['fuente', 'TEXT'],
   ]) {
     if (!columnas.has(col)) db.exec(`ALTER TABLE licitaciones ADD COLUMN ${col} ${tipo}`);
   }
@@ -207,6 +243,11 @@ const DEFAULTS = {
   esperaMax: '5',
   sigiloso: 'true',
   intervaloHoras: '0',
+  intervaloMin: '0',          // tramo del bot de adjuntos de la empresa (0 = solo manual)
+  adjuntosPorTramo: '8',      // licitaciones cuyos adjuntos baja el bot en cada tramo
+  apiIntervaloMin: '30',      // cada cuánto se sincroniza con la API de Mercado Público (servicio)
+  apiDetallesPorTramo: '300', // detalles de licitaciones nuevas que se piden por sincronización
+  chilecompraTicket: '',
   driveClientId: '',
   driveClientSecret: '',
   driveRedirectUri: '',
@@ -221,7 +262,7 @@ const DEFAULTS = {
 };
 // Lo que pertenece a cada empresa; el resto es global
 export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar', 'autoBorrarVencidas', 'esperaMin', 'esperaMax',
-  'sigiloso', 'intervaloHoras', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
+  'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'ultimaAuto', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
 
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)
 if (!db.prepare('SELECT 1 FROM organizaciones LIMIT 1').get()) {
@@ -234,6 +275,10 @@ if (!db.prepare('SELECT 1 FROM organizaciones LIMIT 1').get()) {
   db.prepare(`DELETE FROM settings WHERE key IN (${[...AJUSTES_EMPRESA, 'plan', 'planEstado', 'planVence'].map(() => '?').join(', ')})`)
     .run(...AJUSTES_EMPRESA, 'plan', 'planEstado', 'planVence');
 }
+
+// El intervalo en horas de versiones anteriores pasa a minutos (tramos)
+db.exec(`INSERT OR IGNORE INTO org_settings (org_id, key, value)
+  SELECT org_id, 'intervaloMin', CAST(CAST(value AS REAL) * 60 AS INTEGER) FROM org_settings WHERE key = 'intervaloHoras' AND CAST(value AS REAL) > 0`);
 
 /** Ajustes efectivos: valores por defecto + globales + los de la empresa en curso (si hay). */
 export function getSettings() {
@@ -492,12 +537,13 @@ export function restaurarLicitaciones(ids) {
 
 /**
  * Mueve las vencidas de la empresa en curso a la papelera y, si está activado el auto-borrado, elimina las
- * de la papelera que el usuario no marcó con ★. Devuelve { movidas, borradas }.
+ * de la papelera que el usuario no marcó con ★. Las favoritas no se mueven: quedan en el listado para seguir
+ * su resultado (cerrada, adjudicada, desierta). Devuelve { movidas, borradas }.
  */
 export function gestionarVencidas() {
   const O = orgId();
   const movidas = Number(db.prepare(`UPDATE licitaciones SET papelera_desde = datetime('now','localtime'), papelera_motivo = 'vencida'
-    WHERE org_id = ? AND papelera_desde IS NULL AND conservar = 0 AND ${VENCIDA}`).run(O).changes);
+    WHERE org_id = ? AND papelera_desde IS NULL AND conservar = 0 AND favorita = 0 AND ${VENCIDA}`).run(O).changes);
   let borradas = 0;
   if (getSettings().autoBorrarVencidas === 'true') {
     // El auto-borrado aplica solo a las vencidas; las quitadas a mano esperan la decisión del usuario

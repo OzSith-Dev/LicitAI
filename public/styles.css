@@ -1431,3 +1431,10 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
   .dlg form { padding: 18px 16px 16px; }
   .dlg-acciones > .btn { flex: 1 1 auto; }
 }
+
+/* Seguimiento del estado según la API de Mercado Público */
+.seguimiento .seg-estado { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.seguimiento .seg-adj { margin: 0 0 6px; }
+.seguimiento td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.seguimiento .seg-eventos { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.seguimiento .seg-eventos small { color: var(--muted); margin-right: 6px; }

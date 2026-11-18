@@ -1101,6 +1101,12 @@ async function loadConfig() {
   }
   $('#api-modo').hidden = !c.api?.activa;
   if (c.api?.activa) $('#api-modo').textContent = `Las licitaciones y su estado llegan por la API de Mercado Público${c.api.ultimaSync ? ` (última actualización: ${new Date(c.api.ultimaSync).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })})` : ''}. El bot solo baja adjuntos: hay ${c.api.pendientes} licitación(es) esperando${c.adjuntosSolo === 'favoritas' ? ' (solo las ★)' : ''}.`;
+  // Con la API, buscar no depende del bot: lo que calza llega solo y el botón solo baja adjuntos
+  if (c.api?.activa) {
+    $('#run-titulo').textContent = 'Bajar adjuntos';
+    const etiqueta = $('#btn-run span'); if (etiqueta) etiqueta.textContent = 'Bajar adjuntos ahora';
+    $('#bus-hint').innerHTML = 'Las licitaciones y Compras Ágiles que calzan con tus palabras <b>llegan solas</b> por la API de Mercado Público, sin ejecutar el bot. Al guardar, lo que ya está en el catálogo aparece de inmediato en Licitaciones.';
+  }
   if (esPropietario()) loadApi();
   pintarHorario('hb', c.horarioBot);
   pintarHorario('hs', c.horarioServidor);

@@ -361,6 +361,15 @@ export async function sincronizarCatalogo() {
       .run(ahora(), normalizar(db.prepare('SELECT nombre FROM mp_licitaciones WHERE codigo = ?').get(codigo)?.nombre), codigo);
     return false;
   };
+  // 0) Compra Ágil primero: son compras de plazo corto y no deben esperar al detalle de las licitaciones nuevas.
+  //    Trae las publicadas con cambios desde la última pasada y el estado de las que siguen las empresas.
+  try {
+    await sincronizarCompraAgil({ log, r, fase: (f, total = 0) => Object.assign(sync, { fase: f, hechos: 0, total }), avance: () => { sync.hechos++; }, emparejar: () => { r.nuevasEmpresas += emparejarTodas(log); } });
+  } catch (e) {
+    r.errorCompraAgil = e.message;
+    log(`${e instanceof ApiSinCuota ? '⏸' : '✗'} Compra Ágil: ${e.message}`);
+  }
+  sync.fase = 'Publicadas';
   try {
     // 1) Publicadas: una sola solicitud trae todas, con nombre y fecha de cierre
     const activas = await licitacionesActivas();
@@ -450,16 +459,7 @@ export async function sincronizarCatalogo() {
     r.error = e.message;
     log(`${e instanceof ApiSinCuota ? '⏸' : '✗'} ${e.message}`);
   }
-  // 4) Compra Ágil: publicadas con cambios desde la última pasada, y estado de las que siguen las empresas
-  if (!r.error || !/tope diario|cuota/i.test(r.error)) {
-    try {
-      await sincronizarCompraAgil({ log, r, fase: (f, total = 0) => Object.assign(sync, { fase: f, hechos: 0, total }), avance: () => { sync.hechos++; }, emparejar: () => { r.nuevasEmpresas += emparejarTodas(log); } });
-    } catch (e) {
-      r.errorCompraAgil = e.message;
-      log(`${e instanceof ApiSinCuota ? '⏸' : '✗'} Compra Ágil: ${e.message}`);
-    }
-  }
-  // 5) Cruce con las palabras clave: no usa la API, así que se hace aunque lo anterior haya fallado
+  // 4) Cruce con las palabras clave: no usa la API, así que se hace aunque lo anterior haya fallado
   sync.fase = 'Cruce con palabras clave';
   r.nuevasEmpresas += emparejarTodas(log);
   r.solicitudes = usoApiHoy() - r.solicitudes;

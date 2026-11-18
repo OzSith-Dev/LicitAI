@@ -30,7 +30,8 @@ import { consumoEmpresas, getCostos, setCostos, setPrecioEmpresa, listGastos, ag
 import { runState, startRun, stopRun, scheduleRuns } from './runner.js';
 import { montarApiBot } from './bot-api.js';
 import { apiConfigurada, probarApi } from './chilecompra.js';
-import { estadoCatalogo, sincronizarCatalogo, emparejarEmpresa, seguimientoDe, pendientesDeAdjuntos } from './catalogo.js';
+import { estadoCatalogo, sincronizarCatalogo, emparejarEmpresa, seguimientoDe, pendientesDeAdjuntos, aplicarFiltros, REGIONES, TAMANOS } from './catalogo.js';
+import { estadoAvisos, enviarAvisos } from './avisos.js';
 
 function wrapAuth(fn) {
   return (req, res) => { try { fn(req, res); } catch (e) { res.status(400).json({ error: e.message, codigo: e.codigo }); } };
@@ -413,6 +414,10 @@ app.get('/api/config', (req, res) => {
     intervaloMin: Number(s.intervaloMin) || 0,
     adjuntosPorTramo: Number(s.adjuntosPorTramo) || 8,
     adjuntosSolo: s.adjuntosSolo === 'favoritas' ? 'favoritas' : 'todas',
+    // Filtros de la búsqueda: palabras que descartan, regiones y tamaños (vacío = sin filtro)
+    excluir: listaAjuste(s.excluir), regiones: listaAjuste(s.regiones), tipos: listaAjuste(s.tipos),
+    regionesDisponibles: REGIONES, tamanosDisponibles: TAMANOS,
+    ...(req.usuario.rol === 'admin' ? { avisos: estadoAvisos() } : {}),
     // Con la API de Mercado Público el bot no busca: solo baja adjuntos por tramos
     api: { activa: apiConfigurada(), ultimaSync: s.apiUltimaSync || null, pendientes: apiConfigurada() ? pendientesDeAdjuntos().length : 0 },
     horarioServidor: horarioServidor(),
@@ -436,9 +441,11 @@ app.get('/api/config', (req, res) => {
   });
 });
 
+const listaAjuste = json => { try { const l = JSON.parse(json); return Array.isArray(l) ? l.map(String) : []; } catch { return []; } };
+
 // Ajustes de la empresa que solo cambia un administrador; los del servicio (IA y app de Google), solo el propietario.
 // El resto, como las búsquedas, lo puede cambiar cualquier usuario.
-const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'horarioBot'];
+const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'horarioBot', 'avisosCorreo', 'avisosHora'];
 const CONFIG_PROPIETARIO = ['driveClientId', 'driveClientSecret', 'iaProveedor', 'anthropicApiKey', 'borrarAnthropicApiKey', 'iaModelo',
   'geminiApiKey', 'borrarGeminiApiKey', 'geminiModelo',
   'correoProveedor', 'cfAccountId', 'cfApiToken', 'msTenantId', 'msClientId', 'msClientSecret', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto', 'horarioServidor',
@@ -456,8 +463,18 @@ app.put('/api/config', wrap((req, res) => {
     if (kws.length > getKeywords().length) verificarLimite('palabras', kws.length);
     setSetting('keywords', JSON.stringify(kws));
     sincronizarBusquedas();
-    if (apiConfigurada()) emparejarEmpresa();   // las que ya están en el catálogo aparecen de inmediato
   }
+  // Filtros: palabras que descartan, regiones y tamaños
+  const limpia = (l, validos) => [...new Set(l.map(x => String(x).trim()).filter(x => x && (!validos || validos.includes(x))))].slice(0, 60);
+  if (Array.isArray(b.excluir)) setSetting('excluir', JSON.stringify(limpia(b.excluir)));
+  if (Array.isArray(b.regiones)) setSetting('regiones', JSON.stringify(limpia(b.regiones, REGIONES.map(r => r[0]))));
+  if (Array.isArray(b.tipos)) setSetting('tipos', JSON.stringify(limpia(b.tipos, TAMANOS.map(t => t[0]))));
+  if (apiConfigurada() && [b.keywords, b.excluir, b.regiones, b.tipos].some(Array.isArray)) {
+    aplicarFiltros();      // lo que dejó de calzar sale del listado; lo que vuelve a calzar, regresa
+    emparejarEmpresa();    // las que ya están en el catálogo aparecen de inmediato
+  }
+  if (['no', 'diario', 'cada'].includes(b.avisosCorreo)) setSetting('avisosCorreo', b.avisosCorreo);
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(b.avisosHora || '')) setSetting('avisosHora', b.avisosHora);
   if (b.maxPorKeyword != null) setSetting('maxPorKeyword', Math.min(200, Math.max(1, Number(b.maxPorKeyword) || 20)));
   if (b.reprocesar != null) setSetting('reprocesar', Boolean(b.reprocesar));
   if (b.autoBorrarVencidas != null) { setSetting('autoBorrarVencidas', Boolean(b.autoBorrarVencidas)); gestionarVencidas(); }
@@ -514,6 +531,9 @@ app.post('/api/catalogo/sincronizar', soloPropietario, wrap((req, res) => {
   res.json(estadoCatalogo());
 }));
 app.post('/api/catalogo/probar', soloPropietario, wrap(async (req, res) => res.json(await probarApi())));
+
+// --- Avisos por correo: enviar ahora las novedades pendientes (administrador) ---
+app.post('/api/avisos/enviar', soloAdmin, wrap(async (req, res) => res.json(await enviarAvisos())));
 
 // --- Papelera (licitaciones vencidas) ---
 // --- Búsquedas (pestañas por palabra clave) ---

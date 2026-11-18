@@ -59,6 +59,12 @@ Los tramos se cuentan desde la última ejecución guardada, así que sobreviven 
 
 Sin ticket todo funciona como antes: el bot busca en el sitio por cada palabra clave.
 
+### Filtros, exportación y avisos
+
+- **Filtros** (Buscador → Filtros): palabras que descartan una licitación, regiones y tamaño (L1 a LR). Se aplican a lo que llega por la API; al cambiarlos, lo que deja de calzar sale del listado (las ★ favoritas no se tocan) y lo que vuelve a calzar regresa.
+- **Listado**: filtro por región y botón **Exportar**, que descarga lo que se ve en pantalla como CSV para Excel.
+- **Avisos por correo** (Configuración → Avisos por correo, administrador): un solo correo con las licitaciones nuevas, los cambios de fecha de cierre, el resultado de las favoritas y las favoritas a las que les quedan menos de 48 horas. Frecuencia: un resumen al día, cada vez que hay novedades (mínimo 15 minutos entre correos) o desactivado. Lo reciben los usuarios activos con correo confirmado. Requiere el correo del servicio configurado (Configuración → Correo); mientras no lo esté, los avisos se guardan hasta 7 días.
+
 ## Conectar Google Drive
 
 1. En [Google Cloud Console](https://console.cloud.google.com/) crea un proyecto y habilita **Google Drive API**.
@@ -88,6 +94,7 @@ Si la ficha y los documentos no coinciden, la app lo marca con "!". En el detall
 ```
 src/chilecompra.js  cliente de la API de Mercado Público (una solicitud a la vez, conteo diario)
 src/catalogo.js  catálogo por API: licitaciones nuevas, seguimiento de estados y cruce con palabras clave
+src/avisos.js    avisos por correo de novedades (resumen por empresa)
 src/texto.js     coincidencia de palabras clave
 src/scraper.js   bot Playwright (adjuntos; sin ticket también busca y lee la ficha)
 src/drive.js     OAuth2 + subida a Google Drive

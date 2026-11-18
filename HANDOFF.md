@@ -202,3 +202,11 @@ Motivo: el buscador con navegador era lento, veía solo lo que calzaba con cada 
 - Medición del 18-11-2026 (script `scripts/fase0-api.mjs`): 5.056 publicadas, 460 nuevas por día, detalle en 1,3 s. La API no entrega adjuntos. La primera carga del catálogo (unas 5.000) se reparte en varias sincronizaciones.
 
 Pendiente: Compra Ágil (API v2, horas en hora de Chile aunque vienen marcadas como UTC), alertas por correo, filtros por región/organismo/rubro (los datos ya están en `mp_licitaciones.detalle_json`).
+
+## Filtros, exportación y avisos por correo — Fase 2 (18-11-2026)
+
+- Filtros por empresa (`excluir`, `regiones`, `tipos` en `org_settings`): `pasaFiltros()` en `catalogo.js` los aplica al cruzar el catálogo; `aplicarFiltros()` limpia el listado al guardarlos (borra las que no tienen documentos, manda a la papelera con motivo `filtro` las que sí, y nunca toca favoritas ni restauradas).
+- Tabla `avisos`: `catalogo.js` anota `nueva`, `estado` (solo favoritas) y `cierre`; `avisos.js` agrega `por_cerrar` (favoritas a menos de 48 h) y arma un correo por empresa (`correoAvisos` en `correo.js`). El reloj de `runner.js` llama a `revisarAvisos()` cada minuto. Sin proveedor de correo no se envía ni se marca nada.
+- Exportación: CSV armado en el navegador (`;` y BOM para Excel en español).
+- Correo del servicio: el dominio omnisoft.cl usa Microsoft 365; remitente previsto `no-responder-licitai@omnisoft.cl`. Falta registrar la app en Entra ID (permiso de aplicación Mail.Send) y pegar tenant, cliente y secreto en Configuración → Correo.
+- Pendiente: Telegram, avisos por usuario (hoy la frecuencia es por empresa), filtro por organismo y por monto exacto.

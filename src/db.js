@@ -154,6 +154,19 @@ db.exec(`
     despues TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_mp_eventos_codigo ON mp_eventos (codigo, id);
+
+  -- Novedades por avisar a cada empresa por correo (avisos.js): licitación nueva, cambio de estado o de
+  -- fecha de cierre, y cierre próximo de una favorita. "enviado" queda vacío hasta que sale el correo.
+  CREATE TABLE IF NOT EXISTS avisos (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id        INTEGER NOT NULL,
+    licitacion_id TEXT NOT NULL,
+    tipo          TEXT NOT NULL,     -- nueva | estado | cierre | por_cerrar
+    detalle       TEXT NOT NULL DEFAULT '',
+    creado        TEXT DEFAULT (datetime('now','localtime')),
+    enviado       TEXT,
+    UNIQUE (org_id, licitacion_id, tipo, detalle)
+  );
 `);
 
 /* ---------- Migraciones ---------- */
@@ -246,6 +259,11 @@ const DEFAULTS = {
   intervaloMin: '0',          // tramo del bot de adjuntos de la empresa (0 = solo manual)
   adjuntosPorTramo: '8',      // licitaciones cuyos adjuntos baja el bot en cada tramo
   adjuntosSolo: 'todas',      // todas | favoritas: de cuáles baja adjuntos el bot (con la API)
+  excluir: '[]',              // palabras o frases que descartan una licitación
+  regiones: '[]',             // claves de región (vacío = todo el país)
+  tipos: '[]',                // tamaños de licitación: L1, LE, LP, LQ, LR, otros (vacío = todos)
+  avisosCorreo: 'diario',     // no | diario | cada: avisos de novedades por correo
+  avisosHora: '09:00',        // hora del resumen diario
   apiIntervaloMin: '30',      // cada cuánto se sincroniza con la API de Mercado Público (servicio)
   apiDetallesPorTramo: '300', // detalles de licitaciones nuevas que se piden por sincronización
   chilecompraTicket: '',
@@ -263,7 +281,8 @@ const DEFAULTS = {
 };
 // Lo que pertenece a cada empresa; el resto es global
 export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar', 'autoBorrarVencidas', 'esperaMin', 'esperaMax',
-  'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
+  'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto',
+  'excluir', 'regiones', 'tipos', 'avisosCorreo', 'avisosHora', 'avisosUltimo', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
 
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)
 if (!db.prepare('SELECT 1 FROM organizaciones LIMIT 1').get()) {

@@ -229,6 +229,7 @@ async function loadLicitaciones({ forzar = false } = {}) {
     ...l,
     _busqueda: plano([l.id, l.nombre, l.descripcion, l.organismo, l.responsable, l.presupuesto_valor, ...l.documentos.map(d => d.nombre)].join(' ')),
   }));
+  pintarRegiones();
   await loadBusquedas();
   renderLicitaciones();
 }
@@ -336,6 +337,41 @@ const ESTADO_MP = { 6: ['Cerrada', 'warn'], 7: ['Desierta', 'danger'], 8: ['Adju
 const estadoMp = l => (l.estado_codigo && l.estado_codigo !== 5 ? ESTADO_MP[l.estado_codigo] || [l.estado || 'Otro estado', 'info'] : null);
 const yaCerro = l => Boolean(estadoMp(l)) || cierreInfo(l.fecha_cierre).dias < 0;
 
+// Regiones presentes en el listado, para el filtro
+function pintarRegiones() {
+  const sel = $('#f-region');
+  const actual = sel.value;
+  const regiones = [...new Set(licitaciones.map(l => (l.region || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  sel.innerHTML = '<option value="">Todas las regiones</option>' + regiones.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
+  sel.value = regiones.includes(actual) ? actual : '';
+  sel.hidden = regiones.length < 2;
+}
+$('#f-region').addEventListener('change', () => { limite = PASO; renderLicitaciones(); });
+
+// Exporta lo que se ve en el listado (con los filtros puestos) a un CSV que Excel abre directo
+$('#btn-exportar').addEventListener('click', () => {
+  const filas = filtradas();
+  if (!filas.length) return flash('No hay licitaciones que exportar con estos filtros.', true);
+  const adj = l => l.proceso === 'pendiente' && l.adjuntos_cola != null ? (l.adjuntos_cola ? 'En cola' : 'Sin adjuntos') : (PROCESO[l.proceso] || [l.proceso])[0];
+  const columnas = [
+    ['ID', l => l.id], ['Nombre', l => l.nombre], ['Organismo', l => l.organismo], ['Región', l => (l.region || '').trim()], ['Tipo', l => l.tipo],
+    ['Estado en Mercado Público', l => l.estado], ['Publicación', l => (l.fecha_publicacion || '').slice(0, 10)],
+    ['Cierre', l => (l.fecha_cierre || '').replace('T', ' ').slice(0, 16)], ['Presupuesto', l => l.presupuesto_valor ?? ''], ['Moneda', l => l.presupuesto_moneda],
+    ['Confianza del presupuesto', l => l.presupuesto_valor == null ? '' : (GRUPOS_CONF.find(g => g[0] === grupoConf(l)) || [])[1]],
+    ['Palabras clave', l => l.keywords.join(', ')], ['Favorita', l => l.favorita ? 'Sí' : 'No'], ['Adjuntos', adj],
+    ['Documentos', l => l.documentos.length], ['Enlace', l => (l.url_ficha || '').replace(/^http:/, 'https:')],
+  ];
+  // Punto y coma y BOM: así Excel en español separa las columnas y lee bien las tildes
+  const celda = v => { const t = String(v ?? '').replace(/\s+/g, ' ').trim(); return /[";]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const csv = '\ufeff' + [columnas.map(c => c[0]), ...filas.map(l => columnas.map(c => c[1](l)))].map(f => f.map(celda).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `licitaciones-${new Date().toLocaleDateString('sv-SE')}.csv`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  flash(`${filas.length} licitación(es) exportada(s).`);
+});
+
 function seguimientoHtml(l) {
   const e = estadoMp(l);
   const s = l.seguimiento;
@@ -358,6 +394,7 @@ function filtradas() {
   const kw = tabActiva;
   const cierre = $('#f-cierre').value;
   const fav = $('#f-fav').checked;
+  const region = $('#f-region').value;
   const list = licitaciones.filter(l => {
     if (fConf && grupoConf(l) !== fConf) return false;
     const c = cierreInfo(l.fecha_cierre);
@@ -365,6 +402,7 @@ function filtradas() {
     if (cierre === 'seguimiento' && !yaCerro(l)) return false;
     if ((cierre === '7' || cierre === '3') && (yaCerro(l) || c.dias > Number(cierre))) return false;
     if (kw && !l.keywords.includes(kw)) return false;
+    if (region && (l.region || '').trim() !== region) return false;
     if (fav && !l.favorita) return false;
     if (texto && !texto.split(/\s+/).every(t => l._busqueda.includes(t))) return false;
     return true;
@@ -1033,6 +1071,21 @@ async function loadConfig() {
   sel.value = c.intervaloMin;
   $('#c-tramo').value = c.adjuntosPorTramo;
   $('#c-adj-solo').value = c.adjuntosSolo;
+  $('#c-excluir').value = c.excluir.join(', ');
+  const casillas = (id, opciones, marcadas) => { $(id).innerHTML = opciones.map(([k, txt]) => `<label class="dia-hor"><input type="checkbox" value="${esc(k)}" ${marcadas.includes(k) ? 'checked' : ''}><span>${esc(txt)}</span></label>`).join(''); };
+  casillas('#c-regiones', c.regionesDisponibles, c.regiones);
+  casillas('#c-tipos', c.tamanosDisponibles, c.tipos);
+  if (c.avisos) {
+    const a = c.avisos;
+    $('#c-avisos-modo').value = a.modo;
+    $('#c-avisos-hora').value = a.hora;
+    $('#lbl-avisos-hora').hidden = a.modo !== 'diario';
+    $('#avisos-status').className = 'drive-status' + (a.correoListo && a.modo !== 'no' && a.destinatarios.length ? ' ok' : '');
+    $('#avisos-status').textContent = !a.correoListo ? `El correo del servicio aún no está configurado: los avisos se juntan (${a.pendientes} pendiente(s)) y saldrán cuando lo esté.`
+      : !a.destinatarios.length ? 'Ningún usuario activo tiene un correo confirmado: no hay a quién avisar.'
+        : a.modo === 'no' ? 'Avisos desactivados.'
+          : `Se avisa a ${a.destinatarios.join(', ')}. ${a.pendientes} novedad(es) por enviar${a.ultimo ? ` · último correo: ${new Date(a.ultimo).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}` : ''}.`;
+  }
   $('#api-modo').hidden = !c.api?.activa;
   if (c.api?.activa) $('#api-modo').textContent = `Las licitaciones y su estado llegan por la API de Mercado Público${c.api.ultimaSync ? ` (última actualización: ${new Date(c.api.ultimaSync).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })})` : ''}. El bot solo baja adjuntos: hay ${c.api.pendientes} licitación(es) esperando${c.adjuntosSolo === 'favoritas' ? ' (solo las ★)' : ''}.`;
   if (esPropietario()) loadApi();
@@ -1107,6 +1160,9 @@ async function guardarBusqueda() {
   await api('/api/config', {
     method: 'PUT',
     body: { keywords, maxPorKeyword: $('#c-max').value, reprocesar: $('#c-reprocesar').checked, sigiloso: $('#c-sigiloso').checked,
+      excluir: $('#c-excluir').value.split(',').map(t => t.trim()).filter(Boolean),
+      regiones: [...document.querySelectorAll('#c-regiones input:checked')].map(i => i.value),
+      tipos: [...document.querySelectorAll('#c-tipos input:checked')].map(i => i.value),
       esperaMin: $('#c-espera-min').value, esperaMax: $('#c-espera-max').value,
       // Los tramos del bot los define solo un administrador
       ...(document.body.classList.contains('es-admin') ? { intervaloMin: $('#c-intervalo').value, adjuntosPorTramo: $('#c-tramo').value, adjuntosSolo: $('#c-adj-solo').value } : {}) },
@@ -1161,6 +1217,23 @@ $('#btn-connect').addEventListener('click', async () => {
 $('#btn-disconnect').addEventListener('click', async () => {
   await api('/api/drive/disconnect', { method: 'POST' });
   flash('Google Drive desconectado.');
+  loadConfig();
+});
+
+/* ---------- Avisos por correo (administrador) ---------- */
+$('#c-avisos-modo').addEventListener('change', () => { $('#lbl-avisos-hora').hidden = $('#c-avisos-modo').value !== 'diario'; });
+$('#btn-save-avisos').addEventListener('click', async () => {
+  try {
+    await api('/api/config', { method: 'PUT', body: { avisosCorreo: $('#c-avisos-modo').value, avisosHora: $('#c-avisos-hora').value } });
+    flash('Avisos guardados.');
+    loadConfig();
+  } catch (e) { flash(e.message, true); }
+});
+$('#btn-avisos-enviar').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/avisos/enviar', { method: 'POST' });
+    flash(r.enviados ? `Correo enviado a ${r.enviados} destinatario(s) con ${r.novedades} novedad(es).` : r.motivo, !r.enviados);
+  } catch (e) { flash(e.message, true); }
   loadConfig();
 });
 
@@ -1266,7 +1339,7 @@ $('#btn-recalc-todos').addEventListener('click', async () => {
 
 /* ---------- Papelera ---------- */
 let papelera = [];
-const MOTIVO_PAP = { vencida: ['Vencida', 'warn'], manual: ['Quitada', 'info'] };
+const MOTIVO_PAP = { vencida: ['Vencida', 'warn'], manual: ['Quitada', 'info'], filtro: ['Fuera de filtros', 'info'] };
 
 function pintarResumenPapelera() {
   const n = papelera.length;

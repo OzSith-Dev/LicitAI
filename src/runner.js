@@ -5,6 +5,7 @@ import { getPlan, verificarConsumo } from './planes.js';
 import { horarioBot, horarioServidor, dentroDeHorario } from './horario.js';
 import { apiConfigurada } from './chilecompra.js';
 import { sincronizarCatalogo, estadoCatalogo, emparejarEmpresa, pendientesDeAdjuntos } from './catalogo.js';
+import { revisarAvisos } from './avisos.js';
 
 // Estado de la ejecución de cada empresa, consultado por la app web. El bot atiende a una empresa a la
 // vez (un solo navegador en el servidor): las demás esperan en la cola.
@@ -221,6 +222,8 @@ function revisarTramos() {
       sincronizarCatalogo().catch(e => console.error('[API] Sincronización:', e.message));
     }
   } catch (e) { console.error('[API] Tramo de sincronización:', e.message); }
+
+  try { revisarAvisos(); } catch (e) { console.error('[avisos]', e.message); }
 
   for (const o of listOrganizaciones()) {
     conOrg(o.id, () => {

@@ -95,7 +95,9 @@
           <option value="presupuesto">Mayor presupuesto</option>
           <option value="docs">Más documentos</option>
         </select>
+        <select id="f-region" aria-label="Región"><option value="">Todas las regiones</option></select>
         <label class="toggle"><input type="checkbox" id="f-fav"><span>★<span class="fav-txt">Favoritas</span></span></label>
+        <button type="button" class="btn" id="btn-exportar" title="Descargar las licitaciones que se ven en el listado como archivo para Excel">Exportar</button>
       </div>
 
       <div class="kpis" id="stats"></div>
@@ -146,6 +148,32 @@
         <label>Correo de facturación<input id="emp-email" type="email" placeholder="facturacion@tuempresa.cl">
           <span class="hint solo-multiempresa">Recibe los avisos de la suscripción y los comprobantes de pago.</span></label>
         <div class="actions"><button class="accion solido" style="--c:var(--primary)" id="btn-save-empresa" type="button"><span>Guardar</span></button></div>
+      </div>
+
+      <!-- Avisos por correo (administrador de la empresa) -->
+      <div class="panel solo-admin" id="panel-avisos">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="m3.5 6 6.5 5 6.5-5"/></svg></span>
+          <div><h2>Avisos por correo</h2><p class="hint">Un solo correo junta las licitaciones nuevas según tus palabras clave, los cambios de fecha de cierre, el resultado de tus ★ favoritas (adjudicada, desierta, revocada) y las favoritas a las que les quedan menos de 48 horas.</p></div>
+        </div>
+        <div id="avisos-status" class="drive-status"></div>
+        <div class="grid2">
+          <label>Frecuencia
+            <select id="c-avisos-modo">
+              <option value="diario">Un resumen al día</option>
+              <option value="cada">Cada vez que hay novedades</option>
+              <option value="no">No enviar</option>
+            </select>
+          </label>
+          <label id="lbl-avisos-hora">Hora del resumen
+            <input type="time" id="c-avisos-hora">
+            <small class="hint">Sale a esa hora o, si entonces no hay novedades, con la primera del día.</small>
+          </label>
+        </div>
+        <div class="actions">
+          <button class="accion solido" style="--c:var(--primary)" id="btn-save-avisos" type="button"><span>Guardar</span></button>
+          <button class="btn" id="btn-avisos-enviar" type="button">Enviar novedades ahora</button>
+        </div>
       </div>
 
       <!-- Horarios (administrador; el del servidor, solo el propietario) -->
@@ -486,6 +514,20 @@
               </label>
             </div>
             <p class="hint" id="api-modo" hidden></p>
+          </div>
+
+          <div class="bus-sec" id="sec-filtros">
+            <div class="bus-sec-tit">Filtros</div>
+            <label>No me interesan las que digan
+              <input id="c-excluir" placeholder="Ej.: arriendo, vigilancia, aseo" autocomplete="off">
+              <small class="hint">Palabras o frases separadas por coma. Una licitación que contenga alguna en su nombre o descripción no se muestra.</small>
+            </label>
+            <label>Regiones</label>
+            <div class="dias-hor" id="c-regiones"></div>
+            <small class="hint">Sin marcar ninguna, se busca en todo el país.</small>
+            <label>Tamaño de la licitación</label>
+            <div class="dias-hor" id="c-tipos"></div>
+            <small class="hint">Sin marcar ninguno, se incluyen todos. Los filtros se aplican a las licitaciones que llegan por la API de Mercado Público.</small>
           </div>
 
           <div class="bus-sec">

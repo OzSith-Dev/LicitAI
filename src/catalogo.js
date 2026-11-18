@@ -4,7 +4,7 @@
 //      a buscarlas (publicada → cerrada → adjudicada / desierta / revocada).
 //   3. Cruza el catálogo con las palabras clave de cada empresa y deja las que calzan en su listado, con los
 //      adjuntos pendientes para el bot.
-import { db, getSettings, setSetting, getKeywords, listOrganizaciones, registrarProcesoBusqueda } from './db.js';
+import { db, getSettings, setSetting, getKeywords, listOrganizaciones, registrarProcesoBusqueda, eliminarLicitaciones } from './db.js';
 import { conOrg, orgId } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
 import { normalizar, terminosDe, contieneTodos } from './texto.js';
@@ -75,11 +75,23 @@ function propagar(codigo) {
   }
 }
 
+/**
+ * Deja un aviso para cada empresa que tiene la licitación en su listado. Los cambios de estado se avisan solo
+ * a quienes la marcaron con ★ (toda licitación termina cerrándose); los de fecha de cierre, a todas.
+ */
+function avisar(codigo, tipo, detalle) {
+  db.prepare(`INSERT OR IGNORE INTO avisos (org_id, licitacion_id, tipo, detalle)
+    SELECT org_id, id, ?, ? FROM licitaciones WHERE id = ? AND papelera_desde IS NULL AND (? = 'cierre' OR favorita = 1)`).run(tipo, detalle, codigo, tipo);
+}
+
 function cambiarEstado(codigo, nuevo, texto = null) {
   const c = db.prepare('SELECT estado_codigo, estado FROM mp_licitaciones WHERE codigo = ?').get(codigo);
   if (!c || c.estado_codigo === nuevo) return false;
   db.prepare('UPDATE mp_licitaciones SET estado_codigo = ?, estado = ? WHERE codigo = ?').run(nuevo, nombreEstado(nuevo, texto), codigo);
-  if (c.estado_codigo != null) evento(codigo, 'estado', nombreEstado(c.estado_codigo, c.estado), nombreEstado(nuevo, texto));
+  if (c.estado_codigo != null) {
+    evento(codigo, 'estado', nombreEstado(c.estado_codigo, c.estado), nombreEstado(nuevo, texto));
+    avisar(codigo, 'estado', nombreEstado(nuevo, texto));
+  }
   return true;
 }
 
@@ -87,7 +99,7 @@ function cambiarCierre(codigo, nuevo) {
   const c = db.prepare('SELECT fecha_cierre FROM mp_licitaciones WHERE codigo = ?').get(codigo);
   if (!c || !nuevo || c.fecha_cierre === nuevo) return false;
   db.prepare('UPDATE mp_licitaciones SET fecha_cierre = ? WHERE codigo = ?').run(nuevo, codigo);
-  if (c.fecha_cierre) evento(codigo, 'cierre', c.fecha_cierre, nuevo);
+  if (c.fecha_cierre) { evento(codigo, 'cierre', c.fecha_cierre, nuevo); avisar(codigo, 'cierre', nuevo); }
   return true;
 }
 
@@ -134,6 +146,64 @@ function aplicarDetalle(d) {
 
 /* ---------- Cruce con las palabras clave de cada empresa ---------- */
 
+// Regiones: clave (como queda el nombre sin tildes, espacios ni signos) y nombre para mostrar
+export const REGIONES = [['arica', 'Arica y Parinacota'], ['tarapaca', 'Tarapacá'], ['antofagasta', 'Antofagasta'], ['atacama', 'Atacama'],
+  ['coquimbo', 'Coquimbo'], ['valparaiso', 'Valparaíso'], ['metropolitana', 'Metropolitana'], ['higgins', "O'Higgins"], ['maule', 'Maule'],
+  ['nuble', 'Ñuble'], ['biobio', 'Biobío'], ['araucania', 'Araucanía'], ['losrios', 'Los Ríos'], ['loslagos', 'Los Lagos'],
+  ['aysen', 'Aysén'], ['magallanes', 'Magallanes']];
+// Tamaños de licitación pública según su tipo
+export const TAMANOS = [['L1', 'Menos de 100 UTM'], ['LE', '100 a 1.000 UTM'], ['LP', '1.000 a 2.000 UTM'], ['LQ', '2.000 a 5.000 UTM'],
+  ['LR', 'Más de 5.000 UTM'], ['otros', 'Otros tipos (privadas, servicios especializados)']];
+const lista = json => { try { const l = JSON.parse(json); return Array.isArray(l) ? l.map(String).filter(Boolean) : []; } catch { return []; } };
+
+/** Filtros de la empresa en curso: palabras que descartan, regiones y tamaños. */
+function filtrosEmpresa() {
+  const s = getSettings();
+  const tipos = lista(s.tipos);
+  return { excluir: lista(s.excluir).map(normalizar).filter(Boolean), regiones: lista(s.regiones), tipos: new Set(tipos), otros: tipos.includes('otros') };
+}
+/** ¿La licitación del catálogo ({ texto, region, tipo }) pasa los filtros? */
+function pasaFiltros(f, c) {
+  if (f.excluir.some(x => (c.texto || '').includes(x))) return false;
+  if (f.regiones.length && c.region) {
+    const r = normalizar(c.region).replace(/[^a-z]/g, '');
+    if (!f.regiones.some(k => r.includes(k))) return false;
+  }
+  if (f.tipos.size && !(f.tipos.has(c.tipo) || (f.otros && !TAMANOS.some(([k]) => k === c.tipo)))) return false;
+  return true;
+}
+
+/**
+ * Aplica los filtros a lo que ya está en el listado. De las que llegaron por la API y no son favoritas, las
+ * que dejaron de calzar se quitan: sin documentos se borran (si los filtros se relajan, vuelven solas desde
+ * el catálogo); con documentos descargados pasan a la papelera (motivo "filtro") y regresan si vuelven a calzar.
+ */
+export function aplicarFiltros() {
+  const O = orgId();
+  const f = filtrosEmpresa();
+  const filas = db.prepare(`SELECT l.id, l.papelera_desde, c.texto, c.region, c.tipo,
+      (SELECT COUNT(*) FROM documentos d WHERE d.org_id = l.org_id AND d.licitacion_id = l.id) AS docs
+    FROM licitaciones l JOIN mp_licitaciones c ON c.codigo = l.id
+    WHERE l.org_id = ? AND l.fuente = 'api' AND l.favorita = 0 AND COALESCE(l.conservar, 0) = 0
+      AND (l.papelera_desde IS NULL OR l.papelera_motivo = 'filtro')`).all(O);
+  let quitadas = 0, devueltas = 0;
+  const borrar = [];
+  for (const l of filas) {
+    const pasa = pasaFiltros(f, l);
+    if (!pasa && !l.papelera_desde) {
+      if (l.docs) db.prepare("UPDATE licitaciones SET papelera_desde = datetime('now','localtime'), papelera_motivo = 'filtro' WHERE org_id = ? AND id = ?").run(O, l.id);
+      else borrar.push(l.id);
+      db.prepare('DELETE FROM avisos WHERE org_id = ? AND licitacion_id = ? AND enviado IS NULL').run(O, l.id);
+      quitadas++;
+    } else if (pasa && l.papelera_desde) {
+      db.prepare('UPDATE licitaciones SET papelera_desde = NULL, papelera_motivo = NULL WHERE org_id = ? AND id = ?').run(O, l.id);
+      devueltas++;
+    }
+  }
+  eliminarLicitaciones(borrar);
+  return { quitadas, devueltas };
+}
+
 /** Campos de la ficha con los mismos nombres que usa la app (y el cálculo del presupuesto). */
 function fichaDesdeApi(d) {
   const f = {};
@@ -177,8 +247,10 @@ export function emparejarEmpresa() {
   const keywords = getKeywords();
   if (!keywords.length) return 0;
   const max = Math.max(1, Number(getSettings().maxPorKeyword) || 20);
-  const candidatas = db.prepare(`SELECT codigo, texto FROM mp_licitaciones
-    WHERE estado_codigo = 5 AND detalle_at IS NOT NULL AND fecha_cierre > ? ORDER BY fecha_publicacion DESC`).all(ahora());
+  const filtros = filtrosEmpresa();
+  const candidatas = db.prepare(`SELECT codigo, texto, region, tipo FROM mp_licitaciones
+    WHERE estado_codigo = 5 AND detalle_at IS NOT NULL AND fecha_cierre > ? ORDER BY fecha_publicacion DESC`).all(ahora())
+    .filter(c => pasaFiltros(filtros, c));
   let nuevas = 0;
   const idsNuevas = [];
   for (const kw of keywords) {
@@ -202,6 +274,7 @@ export function emparejarEmpresa() {
           d.Comprador?.NombreUsuario || null, URL_FICHA + encodeURIComponent(codigo), kw, JSON.stringify(fichaDesdeApi(d)));
       nuevas++;
       idsNuevas.push(codigo);
+      db.prepare("INSERT OR IGNORE INTO avisos (org_id, licitacion_id, tipo, detalle) VALUES (?, ?, 'nueva', '')").run(O, codigo);
     }
     registrarProcesoBusqueda(kw, calzan.length);
   }

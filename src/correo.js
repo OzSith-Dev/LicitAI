@@ -176,3 +176,31 @@ export function correoPrueba() {
     titulo: 'El envío de correos funciona', parrafos: [`Este es un correo de prueba enviado desde la configuración de ${APP_NOMBRE}.`],
   }) };
 }
+
+/**
+ * Resumen de novedades de las licitaciones de una empresa. Cada lista trae { id, nombre, organismo, cierre,
+ * presupuesto, detalle } ya como texto; aquí solo se arma el correo.
+ */
+export function correoAvisos({ nombre, empresa, nuevas = [], cambios = [], porCerrar = [], enlace }) {
+  const item = (l, extra) => `<tr><td style="padding:8px 0;border-top:1px solid #e3e8ee;font-size:14px;line-height:1.45">
+    <b style="color:#0b2e54">${esc(l.id)}</b> · ${esc(l.nombre)}<br>
+    <span style="color:#5d6c7f;font-size:12px">${[l.organismo, l.cierre && `Cierra ${l.cierre}`, l.presupuesto].filter(Boolean).map(esc).join(' · ')}</span>
+    ${extra ? `<br><span style="font-size:13px"><b>${esc(extra)}</b></span>` : ''}</td></tr>`;
+  const bloque = (titulo, filas, extra, max = 25) => !filas.length ? '' : `<b style="font-size:15px;color:#0b2e54">${esc(titulo)} (${filas.length})</b>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px">${filas.slice(0, max).map(l => item(l, extra?.(l))).join('')}</table>
+    ${filas.length > max ? `<span style="font-size:12px;color:#5d6c7f">y ${filas.length - max} más en la aplicación.</span>` : ''}`;
+  const partes = [nuevas.length && `${nuevas.length} licitación${nuevas.length === 1 ? '' : 'es'} nueva${nuevas.length === 1 ? '' : 's'}`,
+    cambios.length && `${cambios.length} cambio${cambios.length === 1 ? '' : 's'}`,
+    porCerrar.length && `${porCerrar.length} por cerrar`].filter(Boolean);
+  return {
+    asunto: `${APP_NOMBRE}: ${partes.join(', ')}`,
+    ...plantilla({
+      titulo: 'Novedades en tus licitaciones', saludo: `Hola ${nombre}:`,
+      parrafos: [`Esto cambió en las licitaciones de <b>${esc(empresa)}</b> desde el último aviso.`,
+        bloque('Favoritas que cierran pronto', porCerrar), bloque('Cambios en las que sigues', cambios, l => l.detalle),
+        bloque('Nuevas según tus palabras clave', nuevas)].filter(Boolean),
+      boton: `Abrir ${APP_NOMBRE}`, enlace,
+      pie: 'Un administrador de tu empresa puede cambiar la frecuencia de estos avisos o desactivarlos en Configuración → Avisos por correo.',
+    }),
+  };
+}

@@ -8,6 +8,8 @@ import { configCorreo, enviarCorreo, correoAvisos } from './correo.js';
 const HORAS_POR_CERRAR = 48;   // una favorita se avisa una vez cuando le quedan menos de estas horas
 const DIAS_GUARDADOS = 7;      // los avisos más antiguos se descartan, se hayan enviado o no
 const ESPERA_MIN = 15;         // separación mínima entre correos con la frecuencia "cada vez que hay novedades"
+const REINTENTO_MIN = 15;      // tras un envío fallido (casilla o credenciales con problemas) no se insiste cada minuto
+const fallos = new Map();      // empresa -> momento del último envío fallido
 const ahora = () => new Date().toLocaleString('sv-SE').replace(' ', 'T');
 const fechaCorta = iso => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/); return m ? `${m[3]}-${m[2]}-${m[1]}${m[4] ? ' ' + m[4] : ''}` : ''; };
 
@@ -91,9 +93,11 @@ export function revisarAvisos() {
       const toca = modo === 'cada' ? (!ultimo || Date.now() - new Date(ultimo).getTime() >= ESPERA_MIN * 60_000)
         : modo === 'diario' ? hhmm >= (s.avisosHora || '09:00') && ultimo.slice(0, 10) < ahora().slice(0, 10)
           : false;
-      if (!toca) return;
-      enviarAvisos().then(r => { if (r.enviados) console.log(`[avisos] ${o.nombre}: ${r.novedades} novedad(es) a ${r.enviados} destinatario(s)`); })
-        .catch(e => console.error(`[avisos] ${o.nombre}: ${e.message}`));
+      if (!toca || Date.now() - (fallos.get(o.id) || 0) < REINTENTO_MIN * 60_000) return;
+      enviarAvisos().then(r => {
+        if (r.enviados) { fallos.delete(o.id); console.log(`[avisos] ${o.nombre}: ${r.novedades} novedad(es) a ${r.enviados} destinatario(s)`); }
+        else if (r.novedades && r.motivo) { fallos.set(o.id, Date.now()); console.error(`[avisos] ${o.nombre}: ${r.motivo}`); }
+      }).catch(e => { fallos.set(o.id, Date.now()); console.error(`[avisos] ${o.nombre}: ${e.message}`); });
     });
   }
 }

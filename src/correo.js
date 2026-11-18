@@ -189,7 +189,7 @@ export function correoAvisos({ nombre, empresa, nuevas = [], cambios = [], porCe
   const bloque = (titulo, filas, extra, max = 25) => !filas.length ? '' : `<b style="font-size:15px;color:#0b2e54">${esc(titulo)} (${filas.length})</b>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px">${filas.slice(0, max).map(l => item(l, extra?.(l))).join('')}</table>
     ${filas.length > max ? `<span style="font-size:12px;color:#5d6c7f">y ${filas.length - max} más en la aplicación.</span>` : ''}`;
-  const partes = [nuevas.length && `${nuevas.length} licitación${nuevas.length === 1 ? '' : 'es'} nueva${nuevas.length === 1 ? '' : 's'}`,
+  const partes = [nuevas.length && (nuevas.length === 1 ? '1 licitación nueva' : `${nuevas.length} licitaciones nuevas`),
     cambios.length && `${cambios.length} cambio${cambios.length === 1 ? '' : 's'}`,
     porCerrar.length && `${porCerrar.length} por cerrar`].filter(Boolean);
   return {

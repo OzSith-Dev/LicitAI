@@ -1437,4 +1437,5 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 .seguimiento .seg-adj { margin: 0 0 6px; }
 .seguimiento td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .seguimiento .seg-eventos { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
-.seguimiento .seg-eventos small { color: var(--muted); margin-right: 6px; }
+.seguimiento .seg-eventos small { color: var(--muted); }
+.l2 .pill.mp { flex: none; min-width: 0; padding: 0 7px; font-size: .68rem; line-height: 1.5; }

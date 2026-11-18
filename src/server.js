@@ -275,9 +275,14 @@ app.get('/api/licitaciones', (req, res) => {
   gestionarVencidas();
   const lista = listLicitaciones();
   const seguimiento = seguimientoDe(lista.map(l => l.id));   // cambios de estado y resultado, según la API
+  // Con la API: cuáles esperan su tramo del bot (el resto de las pendientes no tendrá adjuntos, p. ej. sin ★)
+  const enCola = apiConfigurada() ? new Set(pendientesDeAdjuntos().map(p => p.id)) : null;
+  const soloFavoritas = getSettings().adjuntosSolo === 'favoritas';
   const lics = lista.map(l => ({
     ...l,
     seguimiento: seguimiento[l.id] || null,
+    adjuntos_cola: enCola ? enCola.has(l.id) : null,
+    adjuntos_solo_favoritas: soloFavoritas,
     documentos: l.documentos.map(d => ({
       ...d,
       local_url: d.local_path ? '/adjuntos/' + path.relative(DOWNLOADS_DIR, d.local_path).split(path.sep).map(encodeURIComponent).join('/') : null,

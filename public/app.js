@@ -615,7 +615,17 @@ function fila(l) {
   const mp = estadoMp(l);
   // Si Mercado Público ya informó otro estado (adjudicada, desierta…), ese reemplaza a la cuenta regresiva
   const c = mp ? { txt: `${mp[0]} en Mercado Público`, corto: mp[0], cls: mp[1], dias: -1 } : cierreInfo(l.fecha_cierre);
-  const [pTxt, pCls] = PROCESO[l.proceso] || [l.proceso, ''];
+  let [pTxt, pCls] = PROCESO[l.proceso] || [l.proceso, ''];
+  let pTit = l.error || pTxt;
+  // Con la API, "pendiente" se refiere solo a los adjuntos: en cola para un tramo del bot, o sin adjuntos
+  if (l.proceso === 'pendiente' && l.adjuntos_cola != null) {
+    [pTxt, pCls] = l.adjuntos_cola ? ['En cola', 'info'] : ['Sin adjuntos', ''];
+    pTit = l.adjuntos_cola ? 'El bot bajará sus adjuntos en un próximo tramo'
+      : mp ? 'Ya no está publicada: el bot no baja sus adjuntos'
+        : l.adjuntos_solo_favoritas ? 'Márcala con ★ para que el bot baje sus adjuntos' : 'Sin adjuntos descargados';
+  }
+  // Estado en Mercado Público, siempre a la vista (lo actualiza la API)
+  const mpPill = l.estado_codigo ? `<span class="pill mp ${mp ? mp[1] : 'ok'}" title="Estado en Mercado Público${l.estado_desde && mp ? ` desde el ${fmtCorta(l.estado_desde.replace(' ', 'T'))}` : ''}">${esc(mp ? mp[0] : 'Publicada')}</span>` : '';
   const open = abiertos.has(l.id);
   const conDocs = l.documentos.filter(d => d.local_url || d.drive_url).length;
   const clases = ['fila', open && 'open', l.favorita && 'fav', !l.favorita && c.dias >= 0 && c.dias <= 3 && 'urgente'].filter(Boolean).join(' ');
@@ -625,12 +635,12 @@ function fila(l) {
       <button class="star ${l.favorita ? 'on' : ''}" data-act="fav" title="${l.favorita ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-label="Favorita" aria-pressed="${Boolean(l.favorita)}">${ICO_ESTRELLA}</button>
       <div class="tit">
         <div class="l1"><span class="lic-id">${esc(l.id)}</span><span class="nombre" title="${esc(l.nombre)}">${esc(l.nombre)}</span></div>
-        <div class="l2"><span class="org">${esc(l.organismo || l.responsable || '')}</span>${l.keywords.map(k => `<span class="tag">${esc(k)}</span>`).join('')}</div>
+        <div class="l2">${mpPill}<span class="org">${esc(l.organismo || l.responsable || '')}</span>${l.keywords.map(k => `<span class="tag">${esc(k)}</span>`).join('')}</div>
       </div>
       <div class="col-ppto" ${l.presupuesto_valor != null ? 'data-act="ver-ppto" title="Ver de dónde se obtuvo el presupuesto"' : ''}>${pptoResumen(l)}</div>
       <div class="col-pub">${pubInfo(l.fecha_publicacion)}</div>
       <div class="col-cierre"><span class="pill ${c.cls}" title="${esc(c.txt)}">${ICO_RELOJ_P}${esc(c.corto)}</span><small title="${esc(fmtFecha(l.fecha_cierre))}">${esc(fmtCorta(l.fecha_cierre))}</small></div>
-      <div class="col-estado"><span class="pill ${pCls}" title="${esc(l.error || pTxt)}"><svg viewBox="0 0 20 20" aria-hidden="true">${ICO_PROCESO[pCls] ?? ''}</svg>${esc(pTxt)}</span>
+      <div class="col-estado"><span class="pill ${pCls}" title="${esc(pTit)}"><svg viewBox="0 0 20 20" aria-hidden="true">${ICO_PROCESO[pCls] ?? ''}</svg>${esc(pTxt)}</span>
         <small class="docs-prog" title="${conDocs} de ${l.documentos.length} documentos descargados"><span class="prog ${l.documentos.length && conDocs === l.documentos.length ? 'lleno' : ''}"><i style="width:${l.documentos.length ? Math.round(conDocs / l.documentos.length * 100) : 0}%"></i></span>${conDocs}/${l.documentos.length} docs</small></div>
       <button type="button" class="fila-del" data-act="del" title="Enviar a la papelera" aria-label="Enviar ${esc(l.id)} a la papelera"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12M8.5 9v5.5M11.5 9v5.5"/></svg></button>
     </div>

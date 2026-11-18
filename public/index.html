@@ -548,6 +548,15 @@
               </label>
             </div>
             <p class="hint">Entre cada página, licitación y descarga el bot espera un tiempo al azar dentro de ese rango, como lo haría una persona.</p>
+            <label class="solo-admin">Navegador del bot
+              <select id="c-navegador">
+                <option value="reducido">Reducido (sin pantalla)</option>
+                <option value="completo">Completo</option>
+              </select>
+              <small class="hint">El completo se presenta tal cual es, sin ajustes; usa más memoria del servidor.</small>
+            </label>
+            <label class="switch solo-admin"><input type="checkbox" id="c-perfil"><span class="sw-track" aria-hidden="true"></span>
+              <span><b>Recordar la sesión del bot entre visitas</b><small>Conserva sus cookies, como el navegador de alguien que vuelve al sitio</small></span></label>
             <label class="switch"><input type="checkbox" id="c-reprocesar"><span class="sw-track" aria-hidden="true"></span>
               <span><b>Reprocesar licitaciones ya descargadas</b><small>Vuelve a leer fichas y adjuntos aunque ya estén</small></span></label>
           </div>

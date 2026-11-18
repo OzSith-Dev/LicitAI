@@ -1097,6 +1097,8 @@ async function loadConfig() {
   sel.value = c.intervaloMin;
   $('#c-tramo').value = c.adjuntosPorTramo;
   $('#c-adj-solo').value = c.adjuntosSolo;
+  $('#c-navegador').value = c.navegador;
+  $('#c-perfil').checked = c.perfilNavegador;
   $('#c-compra-agil').checked = c.compraAgil;
   $('#c-excluir').value = c.excluir.join(', ');
   const casillas = (id, opciones, marcadas) => { $(id).innerHTML = opciones.map(([k, txt]) => `<label class="dia-hor"><input type="checkbox" value="${esc(k)}" ${marcadas.includes(k) ? 'checked' : ''}><span>${esc(txt)}</span></label>`).join(''); };
@@ -1199,7 +1201,7 @@ async function guardarBusqueda() {
       tipos: [...document.querySelectorAll('#c-tipos input:checked')].map(i => i.value),
       esperaMin: $('#c-espera-min').value, esperaMax: $('#c-espera-max').value,
       // Los tramos del bot los define solo un administrador
-      ...(document.body.classList.contains('es-admin') ? { intervaloMin: $('#c-intervalo').value, adjuntosPorTramo: $('#c-tramo').value, adjuntosSolo: $('#c-adj-solo').value } : {}) },
+      ...(document.body.classList.contains('es-admin') ? { intervaloMin: $('#c-intervalo').value, adjuntosPorTramo: $('#c-tramo').value, adjuntosSolo: $('#c-adj-solo').value, navegador: $('#c-navegador').value, perfilNavegador: $('#c-perfil').checked } : {}) },
   });
   busquedaSinGuardar = false;
 }

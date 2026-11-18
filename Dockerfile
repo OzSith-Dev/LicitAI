@@ -14,7 +14,7 @@ COPY package.json package-lock.json ./
 # Dependencias + Chromium con las librerías del sistema que necesita (la versión exacta de playwright del package-lock)
 RUN npm ci --omit=dev \
  && npx playwright install --with-deps chromium \
- && apt-get install -y --no-install-recommends tzdata \
+ && apt-get install -y --no-install-recommends tzdata xvfb \
  && rm -rf /var/lib/apt/lists/* /root/.npm \
  && mkdir -p /data && chown node:node /data
 

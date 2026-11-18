@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 import {
-  db, carpetaAdjuntos, getKeywords, getSettings, upsertLicitacion, updateFicha, actualizarLicitacion,
+  db, DATA_DIR, carpetaAdjuntos, getKeywords, getSettings, upsertLicitacion, updateFicha, actualizarLicitacion,
   setProceso, upsertDocumento, getDocumento, registrarProcesoBusqueda, estaEnPapelera,
 } from './db.js';
 import { orgId } from './contexto.js';
@@ -53,11 +54,57 @@ function toIso(s) {
   return `${m[3]}-${m[2]}-${m[1]}${m[4] ? 'T' + (m[4].length === 5 ? m[4] + ':00' : m[4]) : ''}`;
 }
 
-function launchOptions() {
+function launchOptions(conPantalla = false) {
   const env = { ...process.env };
   const localLibs = path.resolve('.chromium-libs/root/usr/lib/x86_64-linux-gnu');
   if (fs.existsSync(localLibs)) env.LD_LIBRARY_PATH = [localLibs, env.LD_LIBRARY_PATH].filter(Boolean).join(':');
-  return { headless: process.env.HEADLESS !== 'false', env, args: ['--disable-blink-features=AutomationControlled'] };
+  return { headless: conPantalla ? false : process.env.HEADLESS !== 'false', env, args: ['--disable-blink-features=AutomationControlled'] };
+}
+
+// El navegador completo necesita una pantalla. En un servidor no la hay: se levanta una virtual (Xvfb) la
+// primera vez y queda para las siguientes. Devuelve false si no se puede (falta Xvfb): el bot usa el reducido.
+let pantallaVirtual = null;
+async function asegurarPantalla() {
+  if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) return true;
+  if (!pantallaVirtual) {
+    pantallaVirtual = await new Promise(ok => {
+      const x = spawn('Xvfb', [':99', '-screen', '0', '1366x768x24', '-nolisten', 'tcp'], { stdio: 'ignore' });
+      x.on('error', () => ok(null));
+      x.on('exit', () => { pantallaVirtual = null; });
+      setTimeout(() => ok(x.exitCode === null ? x : null), 1200);
+    });
+  }
+  if (!pantallaVirtual) return false;
+  process.env.DISPLAY = ':99';
+  return true;
+}
+
+/**
+ * Abre el navegador del bot según los ajustes de la empresa. Dos opciones independientes, para medir cuál
+ * mejora la puntuación de la verificación de adjuntos:
+ *   - navegador 'completo': Chromium completo con pantalla, sin tocar el User-Agent (no hay nada que ocultar).
+ *     'reducido' (por defecto): Chromium sin pantalla, declarando su versión real.
+ *   - perfil persistente: conserva cookies y caché entre visitas, como el navegador de alguien que vuelve,
+ *     en vez de aparecer cada vez como un visitante nuevo. Un perfil por empresa.
+ * Devuelve { context, cerrar }.
+ */
+export async function abrirNavegador(s, log) {
+  let completo = s.navegador === 'completo';
+  if (completo && !(await asegurarPantalla())) { log('El navegador completo necesita Xvfb y no está instalado: se usa el reducido.'); completo = false; }
+  const opciones = { acceptDownloads: true, locale: 'es-CL' };
+  if (s.perfilNavegador === 'true') {
+    // En modo reducido hay que conocer la versión antes de abrir el perfil, para declararla en el User-Agent
+    if (!completo) { const b = await chromium.launch(launchOptions()); opciones.userAgent = userAgentDe(b.version()); await b.close(); }
+    const dir = path.join(DATA_DIR, 'perfil-navegador', `org-${orgId()}-${completo ? 'completo' : 'reducido'}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const context = await chromium.launchPersistentContext(dir, { ...launchOptions(completo), ...opciones });
+    log(`Navegador ${completo ? 'completo' : 'reducido'} con perfil persistente (${(await context.cookies()).length} cookies guardadas de visitas anteriores)`);
+    return { context, cerrar: () => context.close() };
+  }
+  const browser = await chromium.launch(launchOptions(completo));
+  if (!completo) opciones.userAgent = userAgentDe(browser.version());
+  if (completo) log('Navegador completo');
+  return { context: await browser.newContext(opciones), cerrar: () => browser.close() };
 }
 
 /** Abre el buscador y devuelve el iframe donde vive la búsqueda de licitaciones. */
@@ -320,9 +367,8 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
   }
 
   // Sin "modo sigiloso": los datos que inventaba (tarjeta gráfica, plugins, versión) eran justo lo que delataba al bot
-  const browser = await chromium.launch(launchOptions());
+  const { context, cerrar } = await abrirNavegador(s, log);
   try {
-    const context = await browser.newContext({ acceptDownloads: true, userAgent: userAgentDe(browser.version()), locale: 'es-CL' });
     const porId = new Map(tramo.map(l => [l.id, l]));
     // El buscador se abre también en modo API, aunque no se busque: la ficha y sus adjuntos se abren desde
     // él igual que lo haría una persona (mismo recorrido de siempre). Si no carga, se va directo a la ficha.
@@ -445,7 +491,7 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
 
     try { await sincronizarDrive(log); } catch (e) { log(`✗ Sincronización con Drive: ${e.message}`); }
   } finally {
-    await browser.close();
+    await cerrar().catch(() => {});
   }
   return resumen;
 }

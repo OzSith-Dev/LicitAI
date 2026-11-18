@@ -414,6 +414,8 @@ app.get('/api/config', (req, res) => {
     intervaloMin: Number(s.intervaloMin) || 0,
     adjuntosPorTramo: Number(s.adjuntosPorTramo) || 8,
     adjuntosSolo: s.adjuntosSolo === 'favoritas' ? 'favoritas' : 'todas',
+    navegador: s.navegador === 'completo' ? 'completo' : 'reducido',
+    perfilNavegador: s.perfilNavegador === 'true',
     // Filtros de la búsqueda: palabras que descartan, regiones y tamaños (vacío = sin filtro)
     excluir: listaAjuste(s.excluir), regiones: listaAjuste(s.regiones), tipos: listaAjuste(s.tipos),
     regionesDisponibles: REGIONES, tamanosDisponibles: TAMANOS,
@@ -446,7 +448,7 @@ const listaAjuste = json => { try { const l = JSON.parse(json); return Array.isA
 
 // Ajustes de la empresa que solo cambia un administrador; los del servicio (IA y app de Google), solo el propietario.
 // El resto, como las búsquedas, lo puede cambiar cualquier usuario.
-const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'horarioBot', 'avisosCorreo', 'avisosHora'];
+const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'navegador', 'perfilNavegador', 'horarioBot', 'avisosCorreo', 'avisosHora'];
 const CONFIG_PROPIETARIO = ['driveClientId', 'driveClientSecret', 'iaProveedor', 'anthropicApiKey', 'borrarAnthropicApiKey', 'iaModelo',
   'geminiApiKey', 'borrarGeminiApiKey', 'geminiModelo',
   'correoProveedor', 'cfAccountId', 'cfApiToken', 'msTenantId', 'msClientId', 'msClientSecret', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto', 'horarioServidor',
@@ -492,6 +494,8 @@ app.put('/api/config', wrap((req, res) => {
   if (b.intervaloMin != null) { const m = Math.round(Number(b.intervaloMin) || 0); setSetting('intervaloMin', m <= 0 ? 0 : Math.min(1440, Math.max(10, m))); }
   if (b.adjuntosPorTramo != null) setSetting('adjuntosPorTramo', Math.min(30, Math.max(1, Math.round(Number(b.adjuntosPorTramo) || 8))));
   if (b.adjuntosSolo === 'todas' || b.adjuntosSolo === 'favoritas') setSetting('adjuntosSolo', b.adjuntosSolo);
+  if (b.navegador === 'reducido' || b.navegador === 'completo') setSetting('navegador', b.navegador);
+  if (b.perfilNavegador != null) setSetting('perfilNavegador', Boolean(b.perfilNavegador));
   // API de Mercado Público (servicio)
   if (b.chilecompraTicket) setSetting('chilecompraTicket', String(b.chilecompraTicket).trim());
   if (b.borrarChilecompraTicket) setSetting('chilecompraTicket', '');

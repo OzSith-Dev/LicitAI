@@ -263,6 +263,8 @@ const DEFAULTS = {
   intervaloHoras: '0',
   intervaloMin: '0',          // tramo del bot de adjuntos de la empresa (0 = solo manual)
   adjuntosPorTramo: '8',      // licitaciones cuyos adjuntos baja el bot en cada tramo
+  navegador: 'reducido',      // reducido | completo: qué navegador usa el bot para los adjuntos
+  perfilNavegador: 'false',   // el bot conserva sus cookies entre visitas (perfil persistente)
   adjuntosSolo: 'todas',      // todas | favoritas: de cuáles baja adjuntos el bot (con la API)
   excluir: '[]',              // palabras o frases que descartan una licitación
   regiones: '[]',             // claves de región (vacío = todo el país)
@@ -287,7 +289,7 @@ const DEFAULTS = {
 };
 // Lo que pertenece a cada empresa; el resto es global
 export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar', 'autoBorrarVencidas', 'esperaMin', 'esperaMax',
-  'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto',
+  'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto', 'navegador', 'perfilNavegador',
   'excluir', 'regiones', 'tipos', 'compraAgil', 'avisosCorreo', 'avisosHora', 'avisosUltimo', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
 
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)

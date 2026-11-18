@@ -188,12 +188,22 @@ async function abrirAdjuntos(context, ficha) {
 }
 
 /** "Ver adjuntos": abre la ventana de anexos y descarga uno a uno con "Ver Anexo". */
-async function descargarAdjuntos(context, ficha, lic, log, espera) {
+async function descargarAdjuntos(context, ficha, lic, log, espera, anotarVerificacion = () => {}) {
+  // Antes de mostrar los adjuntos, el sitio consulta a reCAPTCHA y devuelve la puntuación que obtuvo el bot
+  // ({"valid":true,"score":0.8}). Se anota en cada intento: es el dato para saber qué ritmo tolera el sitio.
+  let verificacion = null;
+  const oir = r => { if (/ViewAttachment\.aspx\?ajax=1/i.test(r.url())) r.text().then(t => { verificacion = JSON.parse(t); }).catch(() => {}); };
+  context.on('response', oir);
   const popup = await abrirAdjuntos(context, ficha);
   try {
     // ViewAttachment.aspx redirige a ViewAttachmentLC.aspx: esperamos la página final.
     await popup.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {});
-    if (popup.url().includes('403')) throw new SitioBloqueado(MSG_BLOQUEO);
+    context.off('response', oir);
+    const bloqueada = popup.url().includes('403');
+    const puntuacion = typeof verificacion?.score === 'number' ? verificacion.score : null;
+    log(`   Verificación de Mercado Público: ${puntuacion === null ? 'puntuación no informada' : `puntuación ${puntuacion}`} (${bloqueada ? 'rechazada' : 'aceptada'})`);
+    anotarVerificacion({ id: lic.id, hora: new Date().toLocaleTimeString('es-CL', { hour12: false }), puntuacion, aceptada: !bloqueada });
+    if (bloqueada) throw new SitioBloqueado(MSG_BLOQUEO);
     await popup.waitForSelector('#DWNL_grdId, #lblTableTitleAttachment', { timeout: 30000 }).catch(() => {});
 
     const filas = await popup.evaluate(() => {
@@ -392,7 +402,7 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
           resumen.pendientes++;
         } else {
           let docs = [];
-          if (f.tieneAdjuntos) docs = await descargarAdjuntos(context, ficha, lic, log, espera);
+          if (f.tieneAdjuntos) docs = await descargarAdjuntos(context, ficha, lic, log, espera, v => { (resumen.verificaciones ||= []).push(v); });
           else log('   Sin adjuntos publicados');
           resumen.documentos += docs.length;
 

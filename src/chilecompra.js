@@ -81,7 +81,13 @@ function pedirCA(ruta, params = {}) {
       ultima = Date.now();
       if (json?.success === 'OK') return json.payload;
       if (r?.status === 404) return null;
-      if (r?.status === 429) throw new ApiSinCuota('La API de Compra Ágil informó que se agotó la cuota diaria.');
+      // 429: en la práctica es un freno momentáneo (minutos después vuelve a responder), no el fin de la cuota
+      // diaria. Se espera lo que indique la API, o medio minuto por intento, antes de insistir.
+      if (r?.status === 429) {
+        if (intento >= 4) throw new Error('La API de Compra Ágil está limitando las consultas; se retoma en la próxima pasada.');
+        await sleep(Math.min(120, Number(r.headers.get('retry-after')) || 30 * intento) * 1000);
+        continue;
+      }
       if ((fallo || r.status >= 500) && intento < 3) { await sleep(8000 * intento); continue; }
       throw new Error(`API de Compra Ágil: ${fallo || json?.errors?.[0]?.detalle || json?.errors?.[0]?.mensaje || `HTTP ${r.status}`}`);
     }

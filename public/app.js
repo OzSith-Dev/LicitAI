@@ -1075,7 +1075,7 @@ $('#kw-chips').addEventListener('click', e => {
   renderKeywords();
   guardarKeywords(anteriores, `«${quitada}» quitada de la búsqueda.`);
 });
-for (const id of ['#c-max', '#c-intervalo', '#c-reprocesar', '#c-sigiloso', '#c-espera-min', '#c-espera-max'])
+for (const id of ['#c-max', '#c-intervalo', '#c-reprocesar', '#c-espera-min', '#c-espera-max'])
   $(id).addEventListener('change', () => { busquedaSinGuardar = true; });
 $('#kw-input').addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ',') return;
@@ -1128,7 +1128,6 @@ async function loadConfig() {
   $('#hs-resumen').textContent = `Servidor encendido de ${c.horarioServidor.desde} a ${c.horarioServidor.hasta}. Los tramos automáticos se cuentan desde la última ejecución y se retoman al encender.`;
   $('#c-reprocesar').checked = c.reprocesar;
   $('#c-auto-borrar').checked = c.autoBorrarVencidas;
-  $('#c-sigiloso').checked = c.sigiloso;
   $('#c-espera-min').value = c.esperaMin;
   $('#c-espera-max').value = c.esperaMax;
   $('#c-client-id').value = c.driveClientId;
@@ -1193,7 +1192,7 @@ async function guardarBusqueda() {
   if (pendiente && !keywords.includes(pendiente)) { keywords.push(pendiente); $('#kw-input').value = ''; renderKeywords(); }
   await api('/api/config', {
     method: 'PUT',
-    body: { keywords, maxPorKeyword: $('#c-max').value, reprocesar: $('#c-reprocesar').checked, sigiloso: $('#c-sigiloso').checked,
+    body: { keywords, maxPorKeyword: $('#c-max').value, reprocesar: $('#c-reprocesar').checked,
       compraAgil: $('#c-compra-agil').checked,
       excluir: $('#c-excluir').value.split(',').map(t => t.trim()).filter(Boolean),
       regiones: [...document.querySelectorAll('#c-regiones input:checked')].map(i => i.value),

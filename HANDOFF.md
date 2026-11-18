@@ -230,3 +230,14 @@ Ideas para resolverlo, a evaluar:
 2. **Servidor 24/7**: resuelve además los avisos fuera de horario y las compras que se publican y cierran de noche o en fin de semana.
 3. **Detalle selectivo**: pedir el detalle solo de las compras cuyo organismo, región o monto interesan a alguna empresa, para acotar el volumen.
 4. **Segundo ticket** (otra persona de la empresa) para duplicar la cuota diaria.
+
+## Bloqueo de adjuntos: causa encontrada (18-11-2026)
+
+- Historial en el servidor: el 04-11 una ejecución bajó 111 documentos de 20 licitaciones; el 12-11 dos ejecuciones quedaron bloqueadas desde la primera. El código del bot no cambió entre esas fechas.
+- `ViewAttachment.aspx?ajax=1` devuelve la puntuación de reCAPTCHA (`{"valid":false,"score":0.1}`). Misma licitación, variando solo la identidad del navegador (Chromium real 156):
+  - modo sigiloso + User-Agent Chrome/141: 0,1 en el PC de desarrollo y 0 en Oracle → 403;
+  - sin sigilo + User-Agent Chrome/141: 0,2 → 403;
+  - sin sigilo + User-Agent con la versión real: 0,8 en el PC y pasa también en Oracle.
+- No es la IP ni la frecuencia. Es la identidad inconsistente: versión fija en el código desde octubre y datos de hardware inventados por el plugin stealth.
+- Cambio: se eliminó el modo sigiloso y el User-Agent se arma con `browser.version()` (`userAgentDe` en `scraper.js`). Las dependencias `playwright-extra` y `puppeteer-extra-plugin-stealth` quedaron en `package.json` sin uso.
+- Sin resolver: por qué pasaba el 04-11. O Google endureció el criterio, o esa identidad quedó marcada tras las 111 descargas; en el segundo caso volverá a bloquearse con volumen. Mantener tramos chicos.

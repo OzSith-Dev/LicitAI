@@ -1,9 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium as chromiumBase } from 'playwright';
-import { addExtra } from 'playwright-extra';
-import StealthPlugin from 'puppeteer-extra-plugin-stealth';
-import UserAgentOverride from 'puppeteer-extra-plugin-stealth/evasions/user-agent-override/index.js';
+import { chromium } from 'playwright';
 import {
   db, carpetaAdjuntos, getKeywords, getSettings, upsertLicitacion, updateFicha, actualizarLicitacion,
   setProceso, upsertDocumento, getDocumento, registrarProcesoBusqueda, estaEnPapelera,
@@ -16,8 +13,12 @@ import { pendientesDeAdjuntos } from './catalogo.js';
 
 const BASE = 'https://www.mercadopublico.cl';
 const SEARCH_PAGE = `${BASE}/Home/BusquedaLicitacion`;
-// El sitio responde 403 a la página de adjuntos si detecta "HeadlessChrome" en el User-Agent.
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
+// El bot se presenta con la versión REAL de su navegador. Mercado Público pide a Google reCAPTCHA una
+// puntuación del visitante antes de mostrar los adjuntos, y una identidad que no calza con el navegador la
+// hunde (medido el 18-11-2026: declarando Chrome 141 sobre un motor 156, puntuación 0,2 y página 403; con la
+// versión real, 0,8 y pasa). Por eso la versión se toma del propio navegador y no queda escrita aquí.
+// Solo se quita la marca "HeadlessChrome", con la que el sitio no carga ni la ficha.
+const userAgentDe = version => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${String(version).split('.')[0]}.0.0.0 Safari/537.36`;
 const ESTADO_PUBLICADA = '5';
 const ORDEN_ULTIMAS_PUBLICADAS = '3';
 const POR_PAGINA = 10;
@@ -51,16 +52,6 @@ function toIso(s) {
   if (!m) return null;
   return `${m[3]}-${m[2]}-${m[1]}${m[4] ? 'T' + (m[4].length === 5 ? m[4] + ':00' : m[4]) : ''}`;
 }
-
-// Modo sigiloso: oculta las señales de automatización (navigator.webdriver, plugins, WebGL, etc.).
-// El idioma y el User-Agent se fijan con la misma evasión para que el encabezado Accept-Language,
-// navigator.languages y navigator.platform sean coherentes (español de Chile, Windows).
-const stealth = StealthPlugin();
-stealth.enabledEvasions.delete('navigator.languages');
-stealth.enabledEvasions.delete('user-agent-override');
-const chromiumSigiloso = addExtra(chromiumBase);
-chromiumSigiloso.use(stealth);
-chromiumSigiloso.use(UserAgentOverride({ userAgent: USER_AGENT, locale: 'es-CL,es' }));
 
 function launchOptions() {
   const env = { ...process.env };
@@ -318,11 +309,10 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
     log(`Tramo de ${tramo.length} licitación(es) con adjuntos pendientes${resumen.enCola ? ` (quedan ${resumen.enCola} para los próximos tramos)` : ''}`);
   }
 
-  const sigiloso = s.sigiloso !== 'false';
-  const browser = await (sigiloso ? chromiumSigiloso : chromiumBase).launch(launchOptions());
-  if (sigiloso) log('Navegador en modo sigiloso (stealth)');
+  // Sin "modo sigiloso": los datos que inventaba (tarjeta gráfica, plugins, versión) eran justo lo que delataba al bot
+  const browser = await chromium.launch(launchOptions());
   try {
-    const context = await browser.newContext({ acceptDownloads: true, userAgent: USER_AGENT, locale: 'es-CL' });
+    const context = await browser.newContext({ acceptDownloads: true, userAgent: userAgentDe(browser.version()), locale: 'es-CL' });
     const porId = new Map(tramo.map(l => [l.id, l]));
     // El buscador se abre también en modo API, aunque no se busque: la ficha y sus adjuntos se abren desde
     // él igual que lo haría una persona (mismo recorrido de siempre). Si no carga, se va directo a la ficha.

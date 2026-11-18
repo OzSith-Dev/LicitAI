@@ -94,7 +94,7 @@ async function entregar(resultado) {
   fs.rmSync(PENDIENTE, { force: true });
 }
 
-async function trabajar({ org, ejecucionId, foto }) {
+async function trabajar({ org, ejecucionId, foto, trabajo }) {
   const lineas = [];       // por enviar
   const completo = [];     // todo el log de esta ejecución
   let progreso = null;
@@ -110,11 +110,25 @@ async function trabajar({ org, ejecucionId, foto }) {
     if (enviando) return;
     enviando = true;
     try {
-      const r = await api('/api/bot/avance', { body: { ejecucionId, lineas: lineas.splice(0), progreso } });
+      const r = await api('/api/bot/avance', { body: { ejecucionId, lineas: lineas.splice(0), progreso, ...(captcha !== undefined ? { captcha } : {}) } });
       if (r?.detener) detener = true;
+      if (r?.captchaRespuesta) respuesta = r.captchaRespuesta;
     } catch { /* la web no respondió: se reintenta en el siguiente envío */ } finally { enviando = false; }
   };
   const timer = setInterval(enviarAvance, AVANCE_MS);
+
+  // Descarga asistida: la imagen viaja a la web con el avance y la respuesta del usuario vuelve por el mismo canal
+  let captcha, respuesta = null, nCaptcha = 0;
+  const pedirTexto = async (imagen, mensaje) => {
+    const n = ++nCaptcha;
+    captcha = { n, imagen, mensaje };
+    const inicio = Date.now();
+    while (respuesta?.n !== n && !detener && Date.now() - inicio < 4 * 60 * 1000) { await enviarAvance(); await sleep(1000); }
+    const texto = respuesta?.n === n ? respuesta.texto : null;
+    captcha = null;            // la web deja de mostrar la imagen
+    await enviarAvance();
+    return texto;
+  };
 
   let resumen, error, cambios;
   try {
@@ -123,7 +137,8 @@ async function trabajar({ org, ejecucionId, foto }) {
     await conOrg(org, async () => {
       await traerArchivos(org, foto, log);
       try {
-        resumen = await runBot({ log, shouldStop: () => detener, progreso: (actual, total, id) => { progreso = { actual, total, id }; } });
+        resumen = await runBot({ log, shouldStop: () => detener, progreso: (actual, total, id) => { progreso = { actual, total, id }; },
+          ...(trabajo?.asistida ? { asistida: trabajo.asistida, pedirTexto } : {}) });
       } catch (e) {
         error = e.message;
       }

@@ -27,7 +27,7 @@ import { revisarPruebas } from './suscripcion.js';
 import { PLANES, ESTADOS_PLAN, getPlan, setPlan, setLimitesEmpresa, verificarLimite, usoPlan } from './planes.js';
 import { horarioServidor, horarioBot, normalizarHorario, validarVentanaBot } from './horario.js';
 import { consumoEmpresas, getCostos, setCostos, setPrecioEmpresa, listGastos, agregarGasto, eliminarGasto } from './consumo.js';
-import { runState, startRun, stopRun, scheduleRuns, actualizarAhora } from './runner.js';
+import { runState, startRun, stopRun, scheduleRuns, actualizarAhora, responderCaptcha } from './runner.js';
 import { montarApiBot } from './bot-api.js';
 import { apiConfigurada, probarApi } from './chilecompra.js';
 import { estadoCatalogo, sincronizarCatalogo, emparejarEmpresa, seguimientoDe, pendientesDeAdjuntos, aplicarFiltros, REGIONES, TAMANOS } from './catalogo.js';
@@ -601,6 +601,19 @@ app.post('/api/run', wrap((req, res) => {
   res.json(runState());
 }));
 app.post('/api/run/stop', (req, res) => { stopRun(); res.json(runState()); });
+// Descarga asistida de los adjuntos de una licitación: el bot abre "Descargar seleccionados" y el usuario
+// escribe el texto de la imagen que pide Mercado Público
+app.post('/api/licitaciones/:id/adjuntos', wrap((req, res) => {
+  const l = getLicitacion(req.params.id);
+  if (!l) throw new Error('Licitación no encontrada.');
+  if (l.modalidad === 'compra_agil') throw new Error('Los documentos de una Compra Ágil se ven en Mercado Público.');
+  startRun('con texto de imagen', { asistida: l.id }).catch(() => {});
+  res.json(runState());
+}));
+app.post('/api/run/captcha', wrap((req, res) => {
+  responderCaptcha(req.body?.otra ? '\u0000otra' : String(req.body?.texto || '').trim());
+  res.json(runState());
+}));
 app.get('/api/ejecuciones', (req, res) => {
   res.json(listEjecuciones().map(e => ({ ...e, resumen: e.resumen ? JSON.parse(e.resumen) : null })));
 });

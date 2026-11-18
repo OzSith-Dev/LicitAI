@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import JSZip from 'jszip';
 import { chromium } from 'playwright';
 import {
   db, DATA_DIR, carpetaAdjuntos, getKeywords, getSettings, upsertLicitacion, updateFicha, actualizarLicitacion,
@@ -207,6 +208,7 @@ async function leerFicha(page) {
 }
 
 export class SitioBloqueado extends Error {}
+class DescargaCancelada extends Error {}
 const MSG_BLOQUEO = 'Mercado Público bloqueó los adjuntos (403, verificación anti-bots); se reintentará en la próxima ejecución.';
 
 /**
@@ -302,6 +304,146 @@ async function descargarAdjuntos(context, ficha, lic, log, espera, anotarVerific
   }
 }
 
+/* ---------- Descarga asistida: todos los adjuntos en un ZIP, con el texto de la imagen que escribe el usuario ---------- */
+
+const MAX_ZIP_KB = 18000;        // el sitio no deja bajar más de 20.480 KB por vez: se arman grupos bajo ese tope
+const INTENTOS_TEXTO = 3;        // veces que se vuelve a pedir el texto si el sitio no lo acepta
+export const OTRA_IMAGEN = '\u0000otra';   // respuesta del usuario cuando la imagen no se lee: se pide una nueva
+
+/**
+ * Baja los adjuntos con "Descargar seleccionados": una sola descarga por grupo en vez de un clic por archivo.
+ * Ese botón exige escribir el texto de una imagen; el bot NO lo lee: `pedirTexto(imagenPngBase64, mensaje)`
+ * se lo muestra al usuario y devuelve lo que escribió (null si canceló o no respondió a tiempo).
+ */
+export async function descargarEnZip(context, ficha, lic, log, pedirTexto, anotarVerificacion = () => {}) {
+  let verificacion = null;
+  const oir = r => { if (/ViewAttachment\.aspx\?ajax=1/i.test(r.url())) r.text().then(t => { verificacion = JSON.parse(t); }).catch(() => {}); };
+  context.on('response', oir);
+  const popup = await abrirAdjuntos(context, ficha);
+  try {
+    await popup.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {});
+    context.off('response', oir);
+    const bloqueada = popup.url().includes('403');
+    const puntuacion = typeof verificacion?.score === 'number' ? verificacion.score : null;
+    log(`   Verificación de Mercado Público: ${puntuacion === null ? 'puntuación no informada' : `puntuación ${puntuacion}`} (${bloqueada ? 'rechazada' : 'aceptada'})`);
+    anotarVerificacion({ id: lic.id, hora: new Date().toLocaleTimeString('es-CL', { hour12: false }), puntuacion, aceptada: !bloqueada });
+    if (bloqueada) throw new SitioBloqueado(MSG_BLOQUEO);
+    await popup.waitForSelector('#DWNL_grdId, #lblTableTitleAttachment', { timeout: 30000 }).catch(() => {});
+
+    const leerFilas = () => popup.evaluate(() => {
+      const t = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+      return [...document.querySelectorAll('input[id^="DWNL_grdId_"][id$="_search"]')].map(btn => {
+        const prefix = btn.id.replace(/_search$/, '');
+        return { casilla: `${prefix}_chk`, boton: btn.id, nombre: t(document.getElementById(`${prefix}_File`)), tipo: t(document.getElementById(`${prefix}_Type`)),
+          descripcion: t(document.getElementById(`${prefix}_Description`)), tamano: t(document.getElementById(`${prefix}_FileLength`)), fecha_subida: t(document.getElementById(`${prefix}_AtcDateTime`)) };
+      });
+    });
+    const filas = await leerFilas();
+    log(`   ${filas.length} adjunto(s) encontrados`);
+    if (!filas.length) return [];
+    const kb = f => Number(String(f.tamano).replace(/\D/g, '')) || 0;
+    const dir = path.join(carpetaAdjuntos(), safeName(lic.id));
+    fs.mkdirSync(dir, { recursive: true });
+    const descargados = [];
+    const guardar = (fila, archivo) => { upsertDocumento({ licitacion_id: lic.id, ...fila, local_path: archivo, error: null }); descargados.push({ ...fila, local_path: archivo }); };
+
+    // Los que ya están en disco no se bajan de nuevo; los que superan el tope van aparte, con su botón "Ver"
+    const faltan = [];
+    for (const f of filas) {
+      const previo = getDocumento(lic.id, f.nombre);
+      if (previo?.local_path && fs.existsSync(previo.local_path)) descargados.push({ ...f, local_path: previo.local_path, drive_url: previo.drive_url });
+      else faltan.push(f);
+    }
+    const grandes = faltan.filter(f => kb(f) > MAX_ZIP_KB);
+    const grupos = [];
+    for (const f of faltan.filter(x => kb(x) <= MAX_ZIP_KB)) {
+      const g = grupos.at(-1);
+      if (g && g.reduce((n, x) => n + kb(x), 0) + kb(f) <= MAX_ZIP_KB) g.push(f); else grupos.push([f]);
+    }
+    // El sitio pregunta "la descarga supera los 10.240 KB, ¿desea continuar?": se acepta. Otros avisos se guardan.
+    let aviso = '';
+    popup.on('dialog', d => { aviso = d.message(); d.accept().catch(() => {}); });
+
+    for (const [i, grupo] of grupos.entries()) {
+      const etiqueta = grupos.length > 1 ? ` (grupo ${i + 1} de ${grupos.length})` : '';
+      let listo = false, mensaje = '';
+      for (let intento = 1; intento <= INTENTOS_TEXTO && !listo; intento++) {
+        // Marcar solo los archivos de este grupo (los id de las casillas no cambian entre recargas de la página)
+        await popup.evaluate(ids => { for (const c of document.querySelectorAll('input[id^="DWNL_grdId_"][id$="_chk"]')) c.checked = ids.includes(c.id); }, grupo.map(f => f.casilla));
+        const img = popup.locator('img[src*="Captcha.aspx"]').first();
+        await img.waitFor({ state: 'visible', timeout: 20000 });
+        const png = (await img.screenshot()).toString('base64');
+        log(`   Esperando que escribas el texto de la imagen${etiqueta}${intento > 1 ? ` (intento ${intento})` : ''}`);
+        const texto = await pedirTexto(png, `${grupo.length} archivo(s), ${Math.round(grupo.reduce((n, x) => n + kb(x), 0) / 1024 * 10) / 10} MB${etiqueta}.${mensaje ? ' ' + mensaje : ''}`);
+        if (texto === null) throw new DescargaCancelada('Descarga cancelada: no se escribió el texto de la imagen.');
+        if (texto === OTRA_IMAGEN) {
+          await Promise.all([popup.waitForLoadState('load').catch(() => {}), popup.getByText('Generar nuevo código').click()]);
+          await popup.waitForTimeout(1200);
+          intento--; mensaje = '';
+          continue;
+        }
+        await popup.fill('input[name="DWNL$ctl10"]', texto.trim());
+        aviso = '';
+        const espera = popup.waitForEvent('download', { timeout: 60000 }).catch(() => null);
+        await popup.click('input[name="DWNL$ctl11"]');
+        const descarga = await espera;
+        if (!descarga) {
+          // Sin descarga: lo habitual es que el texto no coincida. La página se recarga con otra imagen.
+          await popup.waitForLoadState('load', { timeout: 20000 }).catch(() => {});
+          mensaje = aviso ? `Mercado Público respondió: «${aviso.slice(0, 160)}».` : 'Mercado Público no aceptó el texto. Prueba con la imagen nueva.';
+          log(`   ✗ ${mensaje}`);
+          continue;
+        }
+        const tmp = path.join(dir, `.descarga-${Date.now()}`);
+        await descarga.saveAs(tmp);
+        const nombreBajado = descarga.suggestedFilename() || '';
+        const datos = fs.readFileSync(tmp);
+        const esZip = datos.subarray(0, 2).toString('latin1') === 'PK';
+        if (esZip && !(grupo.length === 1 && /\.zip$/i.test(grupo[0].nombre))) {
+          // Cada archivo del ZIP se guarda por separado, asociado a su fila de la tabla cuando el nombre coincide
+          const zip = await JSZip.loadAsync(datos);
+          const dentro = Object.values(zip.files).filter(z => !z.dir);
+          for (const z of dentro) {
+            const base = z.name.split('/').pop();
+            const fila = grupo.find(f => f.nombre === base) || grupo.find(f => safeName(f.nombre).toLowerCase() === safeName(base).toLowerCase())
+              || { nombre: base, tipo: null, descripcion: null, tamano: null, fecha_subida: null };
+            const archivo = path.join(dir, safeName(fila.nombre || base));
+            fs.writeFileSync(archivo, await z.async('nodebuffer'));
+            guardar(fila, archivo);
+          }
+          fs.rmSync(tmp, { force: true });
+          log(`   ↓ ${dentro.length} archivo(s) en una sola descarga (${Math.round(datos.length / 1024)} KB)${etiqueta}`);
+        } else {
+          // Un solo archivo seleccionado puede llegar sin comprimir
+          const fila = grupo.length === 1 ? grupo[0] : { nombre: nombreBajado || `adjuntos-${i + 1}`, tipo: null, descripcion: null, tamano: null, fecha_subida: null };
+          const archivo = path.join(dir, safeName(fila.nombre));
+          fs.renameSync(tmp, archivo);
+          guardar(fila, archivo);
+          log(`   ↓ ${fila.nombre} (${Math.round(datos.length / 1024)} KB)`);
+        }
+        listo = true;
+      }
+      if (!listo) { log(`   ✗ No se pudo bajar${etiqueta}: el texto de la imagen no fue aceptado en ${INTENTOS_TEXTO} intentos.`); for (const f of grupo) upsertDocumento({ licitacion_id: lic.id, ...f, error: 'Descarga: el texto de la imagen no fue aceptado' }); }
+    }
+    // Archivos demasiado grandes para "Descargar seleccionados": su botón "Ver" no pide el texto
+    for (const f of grandes) {
+      try {
+        const [d] = await Promise.all([popup.waitForEvent('download', { timeout: 180000 }), popup.click(`#${f.boton}`)]);
+        const archivo = path.join(dir, safeName(f.nombre || f.boton));
+        await d.saveAs(archivo);
+        guardar(f, archivo);
+        log(`   ↓ ${f.nombre} (${f.tamano}), aparte por su tamaño`);
+      } catch (e) {
+        log(`   ✗ ${f.nombre}: ${e.message.split('\n')[0]}`);
+        upsertDocumento({ licitacion_id: lic.id, ...f, error: `Descarga: ${e.message.split('\n')[0]}` });
+      }
+    }
+    return descargados;
+  } finally {
+    await popup.close().catch(() => {});
+  }
+}
+
 async function subirADrive(lic, docs, log) {
   const pendientes = docs.filter(d => !d.drive_url);
   if (!driveEnabled() || pendientes.length === 0) return null;
@@ -341,12 +483,16 @@ async function sincronizarDrive(log) {
  * Ejecuta el bot completo. `log(msg)` recibe el progreso; `shouldStop()` permite cancelar.
  * Devuelve un resumen { encontradas, nuevas, procesadas, documentos, errores }.
  */
-export async function runBot({ log = console.log, shouldStop = () => false, progreso = () => {} } = {}) {
+/**
+ * @param asistida    id de una licitación: baja solo sus adjuntos, en ZIP, pidiendo al usuario el texto de la imagen
+ * @param pedirTexto  (imagenPngBase64, mensaje) => Promise<string|null>; obligatorio con `asistida`
+ */
+export async function runBot({ log = console.log, shouldStop = () => false, progreso = () => {}, asistida = null, pedirTexto = null } = {}) {
   const keywords = getKeywords();
   const s = getSettings();
   // Modo API: las licitaciones ya llegaron por la API de Mercado Público (catalogo.js); el bot no busca,
   // solo baja los adjuntos de un tramo de las pendientes, empezando por las que cierran antes.
-  const modoApi = s.fuenteDatos === 'api';
+  const modoApi = s.fuenteDatos === 'api' || Boolean(asistida);
   if (!modoApi && keywords.length === 0) throw new Error('No hay palabras clave configuradas.');
   const maxPorKeyword = Math.max(1, Number(s.maxPorKeyword) || 20);
   const reprocesar = s.reprocesar === 'true';
@@ -357,7 +503,15 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
   const omitidas = new Set();   // ids en la papelera: no se vuelven a capturar
 
   let tramo = [];
-  if (modoApi) {
+  if (asistida) {
+    if (!pedirTexto) throw new Error('La descarga asistida necesita a alguien que escriba el texto de la imagen.');
+    const l = db.prepare('SELECT id, nombre, url_ficha FROM licitaciones WHERE org_id = ? AND id = ?').get(orgId(), asistida);
+    if (!l) throw new Error('La licitación no existe.');
+    tramo = [l];
+    resumen.encontradas = 1;
+    resumen.enCola = 0;
+    log(`Descarga de adjuntos de ${l.id} con el texto de la imagen`);
+  } else if (modoApi) {
     const pendientes = pendientesDeAdjuntos();
     tramo = pendientes.slice(0, Math.max(1, Number(s.adjuntosPorTramo) || 8));
     resumen.encontradas = tramo.length;
@@ -429,7 +583,7 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
       const actual = db.prepare('SELECT proceso FROM licitaciones WHERE org_id = ? AND id = ?').get(orgId(), lic.id);
       const faltaDrive = driveEnabled() && db.prepare(
         'SELECT COUNT(*) AS n FROM documentos WHERE org_id = ? AND licitacion_id = ? AND local_path IS NOT NULL AND drive_url IS NULL').get(orgId(), lic.id).n > 0;
-      if (actual?.proceso === 'completo' && !reprocesar && !faltaDrive) continue;
+      if (!asistida && actual?.proceso === 'completo' && !reprocesar && !faltaDrive) continue;
       if (actual?.proceso === 'pendiente') resumen.nuevas++;
 
       log(`▶ ${lic.id} · ${lic.nombre}`);
@@ -448,7 +602,8 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
           resumen.pendientes++;
         } else {
           let docs = [];
-          if (f.tieneAdjuntos) docs = await descargarAdjuntos(context, ficha, lic, log, espera, v => { (resumen.verificaciones ||= []).push(v); });
+          const anotar = v => { (resumen.verificaciones ||= []).push(v); };
+          if (f.tieneAdjuntos) docs = asistida ? await descargarEnZip(context, ficha, lic, log, pedirTexto, anotar) : await descargarAdjuntos(context, ficha, lic, log, espera, anotar);
           else log('   Sin adjuntos publicados');
           resumen.documentos += docs.length;
 
@@ -466,6 +621,10 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
           resumen.pendientes++;
           // Con la API la ficha ya está completa: no vale la pena seguir visitando el sitio en este tramo
           if (modoApi) { log('   El tramo termina aquí; el resto queda para el siguiente.'); await ficha?.close().catch(() => {}); break; }
+        } else if (e instanceof DescargaCancelada) {
+          log(`   ${e.message}`);
+          setProceso(lic.id, 'pendiente', null);
+          resumen.pendientes++;
         } else {
           resumen.errores++;
           log(`   ✗ Error: ${e.message.split('\n')[0]}`);

@@ -724,6 +724,30 @@
   </dialog>
 
   <!-- Mensaje emergente de confirmación -->
+  <!-- Descarga de adjuntos con el texto de la imagen que pide Mercado Público -->
+  <dialog class="dlg" id="dlg-adjuntos">
+    <form method="dialog" id="adj-form">
+      <h3>Descargar adjuntos</h3>
+      <div class="dlg-msg">
+        <p id="adj-lic"></p>
+        <p id="adj-estado" class="adj-estado">Abriendo la licitación en Mercado Público…</p>
+        <div id="adj-captcha" hidden>
+          <p>Mercado Público pide escribir el texto de esta imagen para bajar todos los archivos juntos:</p>
+          <img id="adj-img" alt="Texto que hay que escribir" class="adj-img">
+          <label>Texto de la imagen
+            <input id="adj-texto" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12">
+          </label>
+          <p class="hint" id="adj-detalle"></p>
+        </div>
+      </div>
+      <div class="dlg-acciones">
+        <button class="accion grande" style="--c:#64748b" type="button" id="adj-cancelar"><span>Cancelar</span></button>
+        <button class="accion grande" style="--c:#7c3aed" type="button" id="adj-otra" hidden><span>Otra imagen</span></button>
+        <button class="accion grande solido" style="--c:var(--primary)" type="submit" id="adj-enviar" hidden><span>Descargar</span></button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="dlg" id="dlg-confirm">
     <form method="dialog">
       <div class="dlg-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 2 20.5h20z"/><path d="M12 10v4.5M12 17.5h.01"/></svg></div>

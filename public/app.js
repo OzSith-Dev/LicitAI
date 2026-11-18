@@ -335,6 +335,8 @@ $('#dlg-confirm').addEventListener('click', e => { if (e.target === e.currentTar
 // Estado según Mercado Público (lo actualiza la API): solo se destaca cuando ya no está publicada
 const ESTADO_MP = { 6: ['Cerrada', 'warn'], 7: ['Desierta', 'danger'], 8: ['Adjudicada', 'ok'], 18: ['Revocada', 'danger'], 19: ['Suspendida', 'warn'] };
 const esAgil = l => l.modalidad === 'compra_agil';
+// Se puede pedir la descarga de adjuntos de una licitación que aún no los tiene (las Compras Ágiles no tienen esta vía)
+const puedeBajar = l => !esAgil(l) && ['pendiente', 'error', 'con_errores'].includes(l.proceso);
 // En Compra Ágil los estados se llaman distinto (Proveedor seleccionado, Cancelada): se usa el nombre que entrega la API
 const estadoMp = l => {
   if (!l.estado_codigo || l.estado_codigo === 5) return null;
@@ -656,7 +658,7 @@ function detalleHtml(l) {
     </div>
     <div class="det-col">
       ${pptoDetalle(l)}
-      <div class="caja docs"><h4>Documentos (${l.documentos.length})</h4>
+      <div class="caja docs"><h4>Documentos (${l.documentos.length})${puedeBajar(l) ? ' <button type="button" class="btn-bajar" data-act="bajar">Descargar adjuntos</button>' : ''}</h4>
         <div class="caja-scroll">${l.documentos.length ? l.documentos.map(d => docRow(d, fuente, l.drive_folder_url)).join('') : `<div class="doc"><span></span><div class="doc-sub">${esAgil(l) ? 'Los documentos de una Compra Ágil se ven en Mercado Público (botón de abajo).' : 'Sin documentos descargados'}</div></div>`}</div>
       </div>
     </div>
@@ -698,7 +700,8 @@ function fila(l) {
       <div class="col-pub">${pubInfo(l.fecha_publicacion)}</div>
       <div class="col-cierre"><span class="pill ${c.cls}" title="${esc(c.txt)}">${ICO_RELOJ_P}${esc(c.corto)}</span><small title="${esc(fmtFecha(l.fecha_cierre))}">${esc(fmtCorta(l.fecha_cierre))}</small></div>
       <div class="col-estado"><span class="pill ${pCls}" title="${esc(pTit)}"><svg viewBox="0 0 20 20" aria-hidden="true">${ICO_PROCESO[pCls] ?? ''}</svg>${esc(pTxt)}</span>
-        ${l.proceso === 'no_aplica' ? '' : `<small class="docs-prog" title="${conDocs} de ${l.documentos.length} documentos descargados"><span class="prog ${l.documentos.length && conDocs === l.documentos.length ? 'lleno' : ''}"><i style="width:${l.documentos.length ? Math.round(conDocs / l.documentos.length * 100) : 0}%"></i></span>${conDocs}/${l.documentos.length} docs</small>`}</div>
+        ${l.proceso === 'no_aplica' ? '' : `<small class="docs-prog" title="${conDocs} de ${l.documentos.length} documentos descargados"><span class="prog ${l.documentos.length && conDocs === l.documentos.length ? 'lleno' : ''}"><i style="width:${l.documentos.length ? Math.round(conDocs / l.documentos.length * 100) : 0}%"></i></span>${conDocs}/${l.documentos.length} docs</small>`}
+        ${puedeBajar(l) ? `<button type="button" class="btn-bajar" data-act="bajar" title="Baja todos los adjuntos de una vez; Mercado Público pide escribir el texto de una imagen">Descargar adjuntos</button>` : ''}</div>
       <button type="button" class="fila-del" data-act="del" title="Enviar a la papelera" aria-label="Enviar ${esc(l.id)} a la papelera"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12M8.5 9v5.5M11.5 9v5.5"/></svg></button>
     </div>
     ${open ? detalleHtml(l) : ''}
@@ -832,6 +835,8 @@ $('#lista').addEventListener('click', async e => {
     if (!abiertos.has(id)) await alternarFila(id);
     if (btn.dataset.act === 'ver-ppto' && pptoPlegados.has(id)) alternarSubPpto(id);
     mostrarOrigen(id, btn.dataset.act === 'ver-ppto');
+  } else if (btn.dataset.act === 'bajar') {
+    bajarAdjuntos(lic);
   } else if (btn.dataset.act === 'fav') {
     lic.favorita = lic.favorita ? 0 : 1;
     renderFila(id);
@@ -900,6 +905,69 @@ $('#btn-tema').addEventListener('click', () => {
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', pintarTema);
 pintarTema();
+
+/* ---------- Descarga de adjuntos con el texto de la imagen ---------- */
+// El bot abre "Descargar seleccionados" en Mercado Público; ese botón exige escribir el texto de una imagen.
+// Aquí se muestra la imagen y lo que el usuario escribe vuelve al bot, que baja todos los archivos juntos.
+const adj = { id: null, t: null, n: 0 };
+async function bajarAdjuntos(lic) {
+  try {
+    await api(`/api/licitaciones/${encodeURIComponent(lic.id)}/adjuntos`, { method: 'POST' });
+  } catch (e) { return flash(e.message, true); }
+  adj.id = lic.id; adj.n = 0;
+  $('#adj-lic').innerHTML = `<b>${esc(lic.id)}</b> · ${esc(lic.nombre)}`;
+  $('#adj-estado').textContent = 'Abriendo la licitación en Mercado Público…';
+  for (const id of ['#adj-captcha', '#adj-otra', '#adj-enviar']) $(id).hidden = true;
+  $('#dlg-adjuntos').showModal();
+  corriendo = true; clearTimeout(pollRun.t); pollRun();
+  clearInterval(adj.t);
+  adj.t = setInterval(seguirAdjuntos, 1000);
+}
+async function seguirAdjuntos() {
+  let s;
+  try { s = await api('/api/run'); } catch { return; }
+  const ultima = (s.log[s.log.length - 1] || '').replace(/^\[[^\]]+\]\s*/, '');
+  if (!s.corriendo) {
+    // Terminó: se cierra el diálogo y se cuenta qué pasó
+    clearInterval(adj.t);
+    $('#dlg-adjuntos').close();
+    const r = s.resumen || {};
+    const bloqueo = r.bloqueado ? 'Mercado Público no dejó abrir los adjuntos en este intento; prueba de nuevo en unos minutos.' : '';
+    flash(r.documentos ? `${r.documentos} adjunto(s) descargado(s) de ${adj.id}.` : bloqueo || r.error || ultima || 'No se descargaron adjuntos.', !r.documentos);
+    adj.id = null;
+    return loadLicitaciones({ forzar: true });
+  }
+  const c = s.captcha;
+  $('#adj-captcha').hidden = !c;
+  $('#adj-otra').hidden = $('#adj-enviar').hidden = !c || c.enviado;
+  if (c && c.n !== adj.n) {
+    // Imagen nueva (la primera, otra a pedido o un reintento): campo limpio y con el cursor listo
+    adj.n = c.n;
+    $('#adj-img').src = 'data:image/png;base64,' + c.imagen;
+    $('#adj-detalle').textContent = c.mensaje || '';
+    $('#adj-texto').value = '';
+    $('#adj-texto').focus();
+  }
+  $('#adj-estado').textContent = c ? (c.enviado ? 'Enviando el texto y descargando…' : 'Escribe el texto y pulsa Descargar. Si no lo escribes en 4 minutos, la descarga se cancela.')
+    : s.enCola ? 'En espera: el bot está ocupado con otra tarea.' : ultima || 'Trabajando…';
+}
+$('#adj-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const texto = $('#adj-texto').value.trim();
+  if (!texto) return $('#adj-texto').focus();
+  $('#adj-enviar').hidden = $('#adj-otra').hidden = true;
+  try { await api('/api/run/captcha', { method: 'POST', body: { texto } }); } catch (err) { flash(err.message, true); }
+});
+$('#adj-otra').addEventListener('click', async () => {
+  $('#adj-enviar').hidden = $('#adj-otra').hidden = true;
+  try { await api('/api/run/captcha', { method: 'POST', body: { otra: true } }); } catch (err) { flash(err.message, true); }
+});
+$('#adj-cancelar').addEventListener('click', async () => {
+  clearInterval(adj.t);
+  $('#dlg-adjuntos').close();
+  await api('/api/run/stop', { method: 'POST' }).catch(() => {});
+});
+$('#dlg-adjuntos').addEventListener('cancel', e => { e.preventDefault(); $('#adj-cancelar').click(); });   // tecla Esc
 
 /* ---------- Ejecución del bot ---------- */
 let corriendo = false;

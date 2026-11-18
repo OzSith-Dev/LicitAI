@@ -29,7 +29,7 @@ function horarioVigente(org) {
 }
 
 function estadoDe(org) {
-  if (!estados.has(org)) estados.set(org, { corriendo: false, enCola: false, detener: false, log: [], inicio: null, resumen: null, progreso: null });
+  if (!estados.has(org)) estados.set(org, { corriendo: false, enCola: false, detener: false, log: [], inicio: null, resumen: null, progreso: null, trabajo: null, captcha: null, captchaRespuesta: null });
   return estados.get(org);
 }
 const hora = () => new Date().toLocaleTimeString('es-CL');
@@ -41,6 +41,9 @@ export function runState() {
   const posicion = s.enCola ? cola.indexOf(orgId()) + 1 : 0;
   return { corriendo: s.corriendo || s.enCola, enCola: s.enCola, posicionCola: posicion, inicio: s.inicio,
     resumen: s.resumen, progreso: s.progreso, log: s.log.slice(-300),
+    // Descarga asistida: licitación en curso y, cuando toca, la imagen cuyo texto debe escribir el usuario
+    asistida: s.corriendo || s.enCola ? s.trabajo?.asistida || null : null,
+    captcha: s.captcha ? { n: s.captcha.n, imagen: s.captcha.imagen, mensaje: s.captcha.mensaje, enviado: s.captchaRespuesta?.n === s.captcha.n } : null,
     bot: BOT_REMOTO ? (botConectado() ? 'remoto' : 'remoto-desconectado') : 'local',
     // Con la API: si en este momento se está revisando Mercado Público (lo nuevo aparece solo al terminar)
     sincronizando: apiConfigurada() ? (({ corriendo, fase, hechos, total }) => (corriendo ? { fase, hechos, total } : null))(estadoCatalogo()) : null };
@@ -95,7 +98,7 @@ export function stopRun() {
 }
 
 /** Pone en la cola una ejecución para la empresa en curso. Devuelve una promesa que termina con el resumen. */
-export function startRun(origen = 'manual') {
+export function startRun(origen = 'manual', trabajo = null) {
   const org = orgId();
   const s = estadoDe(org);
   // Validaciones síncronas: el error llega directo a quien pidió la ejecución
@@ -107,7 +110,7 @@ export function startRun(origen = 'manual') {
   // clave y solo baja sus adjuntos. El modo viaja en los ajustes para que también lo sepa el bot remoto.
   setSetting('fuenteDatos', apiConfigurada() ? 'api' : 'bot');
   if (apiConfigurada()) emparejarEmpresa();
-  Object.assign(s, { enCola: true, detener: false, log: [], inicio: null, resumen: null, progreso: null });
+  Object.assign(s, { enCola: true, detener: false, log: [], inicio: null, resumen: null, progreso: null, trabajo, captcha: null, captchaRespuesta: null });
   if (ocupado) s.log.push(`[${hora()}] En cola: el bot está atendiendo otra búsqueda; empezará en cuanto termine.`);
   else if (BOT_REMOTO && !botConectado()) s.log.push(`[${hora()}] En cola: el bot remoto no está conectado; empezará en cuanto se conecte.`);
   return new Promise((resolve, reject) => {
@@ -155,6 +158,7 @@ function finalizar(s, resumen) {
 }
 
 function terminar(s, estado, resumen) {
+  Object.assign(s, { captcha: null, captchaRespuesta: null });
   s.resumen = resumen;
   cerrarEjecucion(s.ejecucionId, estado, resumen, s.log.join('\n'));
   s.corriendo = false;
@@ -164,7 +168,8 @@ async function ejecutar(org, origen) {
   const s = iniciar(org, origen);
   try {
     // progreso: en qué licitación va del total encontrado (p. ej. 19 de 60)
-    const resumen = await runBot({ log: s.anotar, shouldStop: () => s.detener, progreso: (actual, total, id) => { s.progreso = { actual, total, id }; } });
+    const resumen = await runBot({ log: s.anotar, shouldStop: () => s.detener, progreso: (actual, total, id) => { s.progreso = { actual, total, id }; },
+      ...(s.trabajo?.asistida ? { asistida: s.trabajo.asistida, pedirTexto: (imagen, mensaje) => pedirTextoLocal(s, imagen, mensaje) } : {}) });
     finalizar(s, resumen);
     return resumen;
   } catch (e) {
@@ -172,6 +177,34 @@ async function ejecutar(org, origen) {
     terminar(s, 'error', { error: e.message });
     throw e;
   }
+}
+
+/* ---------- Descarga asistida: el texto de la imagen lo escribe el usuario ---------- */
+
+const ESPERA_TEXTO_MS = 4 * 60 * 1000;   // cuánto se espera a que el usuario escriba el texto antes de abandonar
+
+/** Bot en esta misma máquina: publica la imagen en el estado y espera la respuesta del usuario. */
+function pedirTextoLocal(s, imagen, mensaje) {
+  const n = s.captchaN = (s.captchaN || 0) + 1;
+  s.captcha = { n, imagen, mensaje };
+  return new Promise(ok => {
+    const inicio = Date.now();
+    const t = setInterval(() => {
+      const r = s.captchaRespuesta;
+      if (r?.n === n || s.detener || Date.now() - inicio > ESPERA_TEXTO_MS) {
+        clearInterval(t);
+        s.captcha = null;
+        ok(r?.n === n ? r.texto : null);
+      }
+    }, 400);
+  });
+}
+
+/** El usuario escribió el texto de la imagen (o pidió otra imagen). */
+export function responderCaptcha(texto) {
+  const s = estadoDe(orgId());
+  if (!s.captcha) throw new Error('No hay ninguna imagen esperando texto. Puede que haya vencido: vuelve a pulsar «Descargar adjuntos».');
+  s.captchaRespuesta = { n: s.captcha.n, texto: String(texto ?? '') };
 }
 
 /* ---------- Bot remoto (lo usa la API /api/bot de server.js) ---------- */
@@ -190,11 +223,11 @@ export function tomarTrabajo() {
   conOrg(org, () => iniciar(org, origen));
   Object.assign(s, { remota: true, latido: Date.now(), resolver: resolve, rechazar: reject });
   s.anotar('Ejecución tomada por el bot remoto');
-  return { org, ejecucionId: s.ejecucionId };
+  return { org, ejecucionId: s.ejecucionId, trabajo: s.trabajo || null };
 }
 
 /** Avance que reporta el bot remoto (líneas nuevas del log y progreso). Devuelve si el usuario pidió detener. */
-export function avanceRemoto(ejecucionId, { lineas = [], progreso } = {}) {
+export function avanceRemoto(ejecucionId, { lineas = [], progreso, captcha } = {}) {
   ultimoContactoBot = Date.now();
   const r = remotaPorId(ejecucionId);
   if (!r) return { detener: true, desconocida: true };
@@ -202,7 +235,9 @@ export function avanceRemoto(ejecucionId, { lineas = [], progreso } = {}) {
   for (const l of lineas) { s.log.push(String(l)); console.log(`[org ${org}] ${l}`); }
   if (progreso) s.progreso = progreso;
   s.latido = Date.now();
-  return { detener: s.detener };
+  // Descarga asistida: el bot avisa qué imagen espera texto (o null cuando ya no espera) y recibe la respuesta
+  if (captcha !== undefined) s.captcha = captcha && captcha.n ? { n: Number(captcha.n), imagen: String(captcha.imagen || ''), mensaje: String(captcha.mensaje || '') } : null;
+  return { detener: s.detener, captchaRespuesta: s.captchaRespuesta };
 }
 
 /** Fin de una ejecución remota, después de aplicar sus cambios. */

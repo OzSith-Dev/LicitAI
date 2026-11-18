@@ -59,6 +59,10 @@ Los tramos se cuentan desde la última ejecución guardada, así que sobreviven 
 
 Sin ticket todo funciona como antes: el bot busca en el sitio por cada palabra clave.
 
+### Descargar adjuntos con el texto de la imagen
+
+En cada licitación sin adjuntos hay un botón **Descargar adjuntos**. El bot abre la ventana de adjuntos de Mercado Público, marca todos los archivos y usa «Descargar seleccionados», que los entrega juntos en un ZIP. Ese botón del sitio exige escribir el texto de una imagen: LicitAI muestra la imagen y **el usuario escribe el texto** (el bot no la lee). Si la imagen no se entiende se puede pedir otra; si el texto no coincide, se vuelve a pedir (hasta 3 veces). Sin respuesta en 4 minutos, la descarga se cancela. Los archivos se guardan por separado; si suman más de 18 MB se bajan por grupos (un texto por grupo).
+
 ### Compra Ágil
 
 Con el mismo ticket, la sincronización trae también las **Compras Ágiles** publicadas (compras de hasta 100 UTM, con plazos cortos). Aparecen en el mismo listado con la etiqueta *Compra Ágil*, con sus filtros, seguimiento de estado (cerrada, desierta, cancelada, proveedor seleccionado), segundo llamado y avisos. Se activa o desactiva en Buscador → Alcance → *Incluir Compras Ágiles*; el máximo por palabra se aplica aparte a licitaciones y a compras ágiles.

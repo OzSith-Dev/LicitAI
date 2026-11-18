@@ -452,6 +452,7 @@ const ICO = {
   dinero: '<rect x="2.5" y="5" width="15" height="10" rx="2"/><circle cx="10" cy="10" r="2.2"/><path d="M5.5 8v4M14.5 8v4"/>',
   estrella: '<path d="m10 2.8 2.2 4.6 5 .6-3.7 3.4 1 5-4.5-2.5-4.5 2.5 1-5L2.8 8l5-.6z"/>',
   docs: '<path d="M5 2.5h6.5L15 6v11.5H5z"/><path d="M11.5 2.5V6H15M7.5 10h5M7.5 13h5"/>',
+  rayo: '<path d="M11 2.5 4.5 11.5H10l-1 6 6.5-9H10z"/>',
 };
 const svg = d => `<svg viewBox="0 0 20 20" aria-hidden="true">${d}</svg>`;
 
@@ -459,6 +460,10 @@ function renderStats() {
   const base = licitaciones.filter(enTab);   // los indicadores siguen a la pestaña activa
   const vigentes = base.filter(l => !yaCerro(l));
   const urgentes = vigentes.filter(l => cierreInfo(l.fecha_cierre).dias <= 3);
+  // Compras Ágiles vigentes de la pestaña: su tarjeta filtra el listado por esa modalidad
+  const agiles = vigentes.filter(esAgil);
+  const hayAgiles = base.some(esAgil);
+  const modalidad = $('#f-modalidad').value;
   const favs = base.filter(l => l.favorita).length;
   const docsTot = base.reduce((n, l) => n + l.documentos.length, 0);
   const docs = base.reduce((n, l) => n + l.documentos.filter(d => d.local_url || d.drive_url).length, 0);
@@ -483,9 +488,10 @@ function renderStats() {
       <i class="sw ${cls}"></i>${txt}<b>${cuenta[k]}</b></button>`).join('');
 
   $('#stats').innerHTML = `
-    <div class="kpi-grid">
+    <div class="kpi-grid ${hayAgiles ? 'con-agil' : ''}">
       ${card({ ico: ICO.check, n: vigentes.length, txt: 'Vigentes', sub: `de ${base.length} capturadas`, filtro: 'vigentes', activo: cierre === 'vigentes' && !fav })}
       ${card({ ico: ICO.lista, n: base.length, txt: 'Capturadas', sub: 'incluye cerradas', filtro: 'todas', activo: cierre === '' && !fav })}
+      ${hayAgiles ? card({ ico: ICO.rayo, n: agiles.length, txt: 'Compras Ágiles', sub: modalidad === 'compra_agil' ? 'clic para ver todo' : `y ${vigentes.length - agiles.length === 1 ? '1 licitación' : `${vigentes.length - agiles.length} licitaciones`}`, filtro: 'agil', activo: modalidad === 'compra_agil', cls: 'agil' }) : ''}
       ${card({ ico: ICO.reloj, n: urgentes.length, txt: 'Cierran ≤ 3 días', sub: urgentes.length ? 'requieren atención' : 'sin urgencias', filtro: '3', activo: cierre === '3', cls: urgentes.length ? 'alerta' : '' })}
       ${card({ ico: ICO.dinero, n: total ? fmtMonto(total) : '—', txt: 'Presupuesto vigente', sub: `${conPpto.length} con monto en CLP`, cls: 'ancha' })}
       ${card({ ico: ICO.estrella, n: favs, txt: 'Favoritas', filtro: 'fav', activo: fav, cls: 'fav' })}
@@ -506,7 +512,8 @@ $('#stats').addEventListener('click', e => {
   const b = e.target.closest('[data-kpi]');
   if (!b) return;
   const f = b.dataset.kpi;
-  if (f === 'fav') $('#f-fav').checked = !$('#f-fav').checked;
+  if (f === 'agil') $('#f-modalidad').value = $('#f-modalidad').value === 'compra_agil' ? '' : 'compra_agil';
+  else if (f === 'fav') $('#f-fav').checked = !$('#f-fav').checked;
   else { $('#f-cierre').value = f === 'todas' ? '' : f; $('#f-fav').checked = false; }
   limite = PASO;
   renderLicitaciones();

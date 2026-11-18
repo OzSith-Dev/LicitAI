@@ -59,6 +59,16 @@ Los tramos se cuentan desde la última ejecución guardada, así que sobreviven 
 
 Sin ticket todo funciona como antes: el bot busca en el sitio por cada palabra clave.
 
+### Compra Ágil
+
+Con el mismo ticket, la sincronización trae también las **Compras Ágiles** publicadas (compras de hasta 100 UTM, con plazos cortos). Aparecen en el mismo listado con la etiqueta *Compra Ágil*, con sus filtros, seguimiento de estado (cerrada, desierta, cancelada, proveedor seleccionado), segundo llamado y avisos. Se activa o desactiva en Buscador → Alcance → *Incluir Compras Ágiles*; el máximo por palabra se aplica aparte a licitaciones y a compras ágiles.
+
+Límites actuales:
+
+- **Se buscan solo por su nombre.** Las que mencionan la palabra clave únicamente en la descripción o en los productos no se detectan (ver «Pendiente» en HANDOFF.md).
+- **Sin adjuntos descargados**: la API solo entrega el nombre de cada documento; se abren en Mercado Público.
+- Con el servidor apagado de noche y los fines de semana, una compra que se publica y cierra en ese lapso no alcanza a verse.
+
 ### Filtros, exportación y avisos
 
 - **Filtros** (Buscador → Filtros): palabras que descartan una licitación, regiones y tamaño (L1 a LR). Se aplican a lo que llega por la API; al cambiarlos, lo que deja de calzar sale del listado (las ★ favoritas no se tocan) y lo que vuelve a calzar regresa.
@@ -94,6 +104,7 @@ Si la ficha y los documentos no coinciden, la app lo marca con "!". En el detall
 ```
 src/chilecompra.js  cliente de la API de Mercado Público (una solicitud a la vez, conteo diario)
 src/catalogo.js  catálogo por API: licitaciones nuevas, seguimiento de estados y cruce con palabras clave
+src/compra-agil.js  Compra Ágil (API v2): publicadas con cambios, detalle de las que calzan y seguimiento
 src/avisos.js    avisos por correo de novedades (resumen por empresa)
 src/texto.js     coincidencia de palabras clave
 src/scraper.js   bot Playwright (adjuntos; sin ticket también busca y lee la ficha)

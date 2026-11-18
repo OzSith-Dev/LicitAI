@@ -334,7 +334,13 @@ $('#dlg-confirm').addEventListener('click', e => { if (e.target === e.currentTar
 
 // Estado según Mercado Público (lo actualiza la API): solo se destaca cuando ya no está publicada
 const ESTADO_MP = { 6: ['Cerrada', 'warn'], 7: ['Desierta', 'danger'], 8: ['Adjudicada', 'ok'], 18: ['Revocada', 'danger'], 19: ['Suspendida', 'warn'] };
-const estadoMp = l => (l.estado_codigo && l.estado_codigo !== 5 ? ESTADO_MP[l.estado_codigo] || [l.estado || 'Otro estado', 'info'] : null);
+const esAgil = l => l.modalidad === 'compra_agil';
+// En Compra Ágil los estados se llaman distinto (Proveedor seleccionado, Cancelada): se usa el nombre que entrega la API
+const estadoMp = l => {
+  if (!l.estado_codigo || l.estado_codigo === 5) return null;
+  const e = ESTADO_MP[l.estado_codigo] || [l.estado || 'Otro estado', 'info'];
+  return esAgil(l) && l.estado ? [l.estado, e[1]] : e;
+};
 const yaCerro = l => Boolean(estadoMp(l)) || cierreInfo(l.fecha_cierre).dias < 0;
 
 // Regiones presentes en el listado, para el filtro
@@ -345,8 +351,10 @@ function pintarRegiones() {
   sel.innerHTML = '<option value="">Todas las regiones</option>' + regiones.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
   sel.value = regiones.includes(actual) ? actual : '';
   sel.hidden = regiones.length < 2;
+  $('#f-modalidad').hidden = !licitaciones.some(esAgil);   // sin Compras Ágiles en el listado, el filtro sobra
 }
 $('#f-region').addEventListener('change', () => { limite = PASO; renderLicitaciones(); });
+$('#f-modalidad').addEventListener('change', () => { limite = PASO; renderLicitaciones(); });
 
 // Exporta lo que se ve en el listado (con los filtros puestos) a un CSV que Excel abre directo
 $('#btn-exportar').addEventListener('click', () => {
@@ -354,7 +362,7 @@ $('#btn-exportar').addEventListener('click', () => {
   if (!filas.length) return flash('No hay licitaciones que exportar con estos filtros.', true);
   const adj = l => l.proceso === 'pendiente' && l.adjuntos_cola != null ? (l.adjuntos_cola ? 'En cola' : 'Sin adjuntos') : (PROCESO[l.proceso] || [l.proceso])[0];
   const columnas = [
-    ['ID', l => l.id], ['Nombre', l => l.nombre], ['Organismo', l => l.organismo], ['Región', l => (l.region || '').trim()], ['Tipo', l => l.tipo],
+    ['ID', l => l.id], ['Modalidad', l => (esAgil(l) ? 'Compra Ágil' : 'Licitación')], ['Nombre', l => l.nombre], ['Organismo', l => l.organismo], ['Región', l => (l.region || '').trim()], ['Tipo', l => l.tipo],
     ['Estado en Mercado Público', l => l.estado], ['Publicación', l => (l.fecha_publicacion || '').slice(0, 10)],
     ['Cierre', l => (l.fecha_cierre || '').replace('T', ' ').slice(0, 16)], ['Presupuesto', l => l.presupuesto_valor ?? ''], ['Moneda', l => l.presupuesto_moneda],
     ['Confianza del presupuesto', l => l.presupuesto_valor == null ? '' : (GRUPOS_CONF.find(g => g[0] === grupoConf(l)) || [])[1]],
@@ -395,6 +403,7 @@ function filtradas() {
   const cierre = $('#f-cierre').value;
   const fav = $('#f-fav').checked;
   const region = $('#f-region').value;
+  const modalidad = $('#f-modalidad').value;
   const list = licitaciones.filter(l => {
     if (fConf && grupoConf(l) !== fConf) return false;
     const c = cierreInfo(l.fecha_cierre);
@@ -403,6 +412,7 @@ function filtradas() {
     if ((cierre === '7' || cierre === '3') && (yaCerro(l) || c.dias > Number(cierre))) return false;
     if (kw && !l.keywords.includes(kw)) return false;
     if (region && (l.region || '').trim() !== region) return false;
+    if (modalidad && (esAgil(l) ? 'compra_agil' : 'licitacion') !== modalidad) return false;
     if (fav && !l.favorita) return false;
     if (texto && !texto.split(/\s+/).every(t => l._busqueda.includes(t))) return false;
     return true;
@@ -539,6 +549,7 @@ async function revisarConIA() {
 const PROCESO = {
   completo: ['Docs listos', 'ok'], con_errores: ['Con errores', 'warn'], error: ['Error', 'danger'],
   procesando: ['Procesando…', 'info'], pendiente: ['Pendiente', ''],
+  no_aplica: ['En Mercado Público', ''],   // Compra Ágil: el bot no baja sus documentos
 };
 const ICO_PROCESO = {
   ok: '<path d="m5 10.5 3.2 3.2L15 7"/>', warn: '<path d="M10 6v5M10 14h.01"/>', danger: '<path d="m6.5 6.5 7 7M13.5 6.5l-7 7"/>',
@@ -639,7 +650,7 @@ function detalleHtml(l) {
     <div class="det-col">
       ${pptoDetalle(l)}
       <div class="caja docs"><h4>Documentos (${l.documentos.length})</h4>
-        <div class="caja-scroll">${l.documentos.length ? l.documentos.map(d => docRow(d, fuente, l.drive_folder_url)).join('') : '<div class="doc"><span></span><div class="doc-sub">Sin documentos descargados</div></div>'}</div>
+        <div class="caja-scroll">${l.documentos.length ? l.documentos.map(d => docRow(d, fuente, l.drive_folder_url)).join('') : `<div class="doc"><span></span><div class="doc-sub">${esAgil(l) ? 'Los documentos de una Compra Ágil se ven en Mercado Público (botón de abajo).' : 'Sin documentos descargados'}</div></div>`}</div>
       </div>
     </div>
     <div class="det-links">
@@ -656,6 +667,7 @@ function fila(l) {
   let [pTxt, pCls] = PROCESO[l.proceso] || [l.proceso, ''];
   let pTit = l.error || pTxt;
   // Con la API, "pendiente" se refiere solo a los adjuntos: en cola para un tramo del bot, o sin adjuntos
+  if (l.proceso === 'no_aplica') pTit = 'Los documentos de una Compra Ágil se ven en Mercado Público';
   if (l.proceso === 'pendiente' && l.adjuntos_cola != null) {
     [pTxt, pCls] = l.adjuntos_cola ? ['En cola', 'info'] : ['Sin adjuntos', ''];
     pTit = l.adjuntos_cola ? 'El bot bajará sus adjuntos en un próximo tramo'
@@ -673,13 +685,13 @@ function fila(l) {
       <button class="star ${l.favorita ? 'on' : ''}" data-act="fav" title="${l.favorita ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-label="Favorita" aria-pressed="${Boolean(l.favorita)}">${ICO_ESTRELLA}</button>
       <div class="tit">
         <div class="l1"><span class="lic-id">${esc(l.id)}</span><span class="nombre" title="${esc(l.nombre)}">${esc(l.nombre)}</span></div>
-        <div class="l2">${mpPill}<span class="org">${esc(l.organismo || l.responsable || '')}</span>${l.keywords.map(k => `<span class="tag">${esc(k)}</span>`).join('')}</div>
+        <div class="l2">${mpPill}${esAgil(l) ? '<span class="tag ag" title="Compra Ágil: hasta 100 UTM y plazos cortos">Compra Ágil</span>' : ''}<span class="org">${esc(l.organismo || l.responsable || '')}</span>${l.keywords.map(k => `<span class="tag">${esc(k)}</span>`).join('')}</div>
       </div>
       <div class="col-ppto" ${l.presupuesto_valor != null ? 'data-act="ver-ppto" title="Ver de dónde se obtuvo el presupuesto"' : ''}>${pptoResumen(l)}</div>
       <div class="col-pub">${pubInfo(l.fecha_publicacion)}</div>
       <div class="col-cierre"><span class="pill ${c.cls}" title="${esc(c.txt)}">${ICO_RELOJ_P}${esc(c.corto)}</span><small title="${esc(fmtFecha(l.fecha_cierre))}">${esc(fmtCorta(l.fecha_cierre))}</small></div>
       <div class="col-estado"><span class="pill ${pCls}" title="${esc(pTit)}"><svg viewBox="0 0 20 20" aria-hidden="true">${ICO_PROCESO[pCls] ?? ''}</svg>${esc(pTxt)}</span>
-        <small class="docs-prog" title="${conDocs} de ${l.documentos.length} documentos descargados"><span class="prog ${l.documentos.length && conDocs === l.documentos.length ? 'lleno' : ''}"><i style="width:${l.documentos.length ? Math.round(conDocs / l.documentos.length * 100) : 0}%"></i></span>${conDocs}/${l.documentos.length} docs</small></div>
+        ${l.proceso === 'no_aplica' ? '' : `<small class="docs-prog" title="${conDocs} de ${l.documentos.length} documentos descargados"><span class="prog ${l.documentos.length && conDocs === l.documentos.length ? 'lleno' : ''}"><i style="width:${l.documentos.length ? Math.round(conDocs / l.documentos.length * 100) : 0}%"></i></span>${conDocs}/${l.documentos.length} docs</small>`}</div>
       <button type="button" class="fila-del" data-act="del" title="Enviar a la papelera" aria-label="Enviar ${esc(l.id)} a la papelera"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12M8.5 9v5.5M11.5 9v5.5"/></svg></button>
     </div>
     ${open ? detalleHtml(l) : ''}
@@ -1071,6 +1083,7 @@ async function loadConfig() {
   sel.value = c.intervaloMin;
   $('#c-tramo').value = c.adjuntosPorTramo;
   $('#c-adj-solo').value = c.adjuntosSolo;
+  $('#c-compra-agil').checked = c.compraAgil;
   $('#c-excluir').value = c.excluir.join(', ');
   const casillas = (id, opciones, marcadas) => { $(id).innerHTML = opciones.map(([k, txt]) => `<label class="dia-hor"><input type="checkbox" value="${esc(k)}" ${marcadas.includes(k) ? 'checked' : ''}><span>${esc(txt)}</span></label>`).join(''); };
   casillas('#c-regiones', c.regionesDisponibles, c.regiones);
@@ -1160,6 +1173,7 @@ async function guardarBusqueda() {
   await api('/api/config', {
     method: 'PUT',
     body: { keywords, maxPorKeyword: $('#c-max').value, reprocesar: $('#c-reprocesar').checked, sigiloso: $('#c-sigiloso').checked,
+      compraAgil: $('#c-compra-agil').checked,
       excluir: $('#c-excluir').value.split(',').map(t => t.trim()).filter(Boolean),
       regiones: [...document.querySelectorAll('#c-regiones input:checked')].map(i => i.value),
       tipos: [...document.querySelectorAll('#c-tipos input:checked')].map(i => i.value),
@@ -1250,7 +1264,7 @@ async function loadApi() {
     : `${e.corriendo
       ? `Sincronizando: ${esc(e.fase)}${e.total ? ` (${e.hechos} de ${e.total})` : ''}`
       : `Ticket activo${e.ticketDesdeEntorno ? ' (definido en el servidor)' : ''}. ${e.ultimaSync ? `Última sincronización: ${esc(fecha(e.ultimaSync))}` : 'Aún no se ha sincronizado'}`}
-      · ${e.catalogo.publicadas.toLocaleString('es-CL')} publicadas en el catálogo (${e.catalogo.conDetalle.toLocaleString('es-CL')} con detalle)
+      · ${e.catalogo.publicadas.toLocaleString('es-CL')} licitaciones publicadas en el catálogo (${e.catalogo.conDetalle.toLocaleString('es-CL')} con detalle) y ${(e.catalogo.comprasAgiles || 0).toLocaleString('es-CL')} Compras Ágiles abiertas
       · ${e.usoHoy.toLocaleString('es-CL')} de ${e.topeDiario.toLocaleString('es-CL')} solicitudes usadas hoy
       ${r && !e.corriendo ? `<br><small>${r.error ? `Terminó con un problema: ${esc(r.error)}. ` : ''}${r.detalles} detalles, ${r.cambiosEstado} cambio(s) de estado, ${r.nuevasEmpresas} licitación(es) nueva(s) para las empresas.</small>` : ''}`;
   if (document.activeElement !== $('#c-api-intervalo')) $('#c-api-intervalo').value = e.intervaloMin;

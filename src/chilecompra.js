@@ -58,6 +58,46 @@ async function pedirAhora(params) {
   }
 }
 
+/* ---------- Compra Ágil (API v2) ---------- */
+// Es otra API: el ticket va en un encabezado, responde lento (2 a 13 s) y a veces con 504. Comparte la fila y
+// el conteo diario con la v1. Sus fechas vienen en hora de Chile aunque algunas traen una "Z" de UTC: los
+// rangos se piden igual, en hora local.
+const BASE_CA = 'https://api2.mercadopublico.cl/v2/compra-agil';
+
+function pedirCA(ruta, params = {}) {
+  const turno = fila.then(async () => {
+    const ticket = ticketApi();
+    if (!ticket) throw new Error('Falta el ticket de la API de Mercado Público.');
+    const q = new URLSearchParams(params).toString();
+    for (let intento = 1; ; intento++) {
+      if (usoApiHoy() >= TOPE_DIARIO) throw new ApiSinCuota(`Se alcanzó el tope diario de ${TOPE_DIARIO} solicitudes a la API de Mercado Público.`);
+      await sleep(Math.max(0, ultima + SEPARACION_MS - Date.now()));
+      contarSolicitud();
+      let r = null, json = null, fallo = null;
+      try {
+        r = await fetch(`${BASE_CA}${ruta}${q ? '?' + q : ''}`, { headers: { ticket }, signal: AbortSignal.timeout(60_000) });
+        json = await r.json().catch(() => null);
+      } catch (e) { fallo = e.name === 'TimeoutError' ? 'tiempo agotado' : e.message; }
+      ultima = Date.now();
+      if (json?.success === 'OK') return json.payload;
+      if (r?.status === 404) return null;
+      if (r?.status === 429) throw new ApiSinCuota('La API de Compra Ágil informó que se agotó la cuota diaria.');
+      if ((fallo || r.status >= 500) && intento < 3) { await sleep(8000 * intento); continue; }
+      throw new Error(`API de Compra Ágil: ${fallo || json?.errors?.[0]?.detalle || json?.errors?.[0]?.mensaje || `HTTP ${r.status}`}`);
+    }
+  });
+  fila = turno.catch(() => {});
+  return turno;
+}
+
+/** Una página (50) de Compras Ágiles publicadas con cambios entre dos momentos ('AAAA-MM-DDTHH:MM:SS', hora local). */
+export const comprasAgilesConCambios = (desde, hasta, pagina = 1) => pedirCA('', {
+  cambio_desde: desde + 'Z', cambio_hasta: hasta + 'Z', estado: 'publicada', tamano_pagina: 50, numero_pagina: pagina, ordenar_por: 'FechaUltimaModificacion',
+});
+
+/** Detalle de una Compra Ágil (descripción, productos, entrega, cotizaciones), o null si ya no existe. */
+export const detalleCompraAgil = codigo => pedirCA('/' + encodeURIComponent(codigo));
+
 const ddmmaaaa = d => `${String(d.getDate()).padStart(2, '0')}${String(d.getMonth() + 1).padStart(2, '0')}${d.getFullYear()}`;
 
 /** Todas las licitaciones publicadas hoy vigentes: [{ CodigoExterno, Nombre, CodigoEstado, FechaCierre }]. */

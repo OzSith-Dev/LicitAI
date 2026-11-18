@@ -210,3 +210,23 @@ Pendiente: Compra Ágil (API v2, horas en hora de Chile aunque vienen marcadas c
 - Exportación: CSV armado en el navegador (`;` y BOM para Excel en español).
 - Correo del servicio: el dominio omnisoft.cl usa Microsoft 365; remitente previsto `no-responder-licitai@omnisoft.cl`. Falta registrar la app en Entra ID (permiso de aplicación Mail.Send) y pegar tenant, cliente y secreto en Configuración → Correo.
 - Pendiente: Telegram, avisos por usuario (hoy la frecuencia es por empresa), filtro por organismo y por monto exacto.
+
+## Compra Ágil — Fase 3 (18-11-2026)
+
+- `src/compra-agil.js` + `pedirCA` en `chilecompra.js` (API v2, ticket en encabezado). Comparte catálogo con las licitaciones: `mp_licitaciones.modalidad = 'compra_agil'`, y los estados propios se llevan a los mismos códigos (publicada 5, cerrada 6, desierta 7, proveedor seleccionado 8, cancelada 18) para reutilizar seguimiento, filtros, avisos e interfaz.
+- Cada pasada pide las publicadas **con cambios** desde la anterior, por tramos de 3 horas (`apiCaUltima` guarda el avance; tope de 72 horas hacia atrás). Medido: 1.278 compras en 75 minutos = 26 consultas, unos 3 minutos.
+- Las fechas de esta API son hora de Chile aunque algunas vienen con «Z»; los rangos se piden en hora local.
+- En el listado de la empresa quedan con `proceso = 'no_aplica'` (el bot no baja sus adjuntos) y presupuesto = monto disponible, con confianza alta.
+- Seguimiento: detalle de las que la empresa tiene y ya cerraron, cada 3 horas hasta su resultado (máx. 60 detalles por pasada, 20 días).
+- Sin verificar: que el detalle entregue las cotizaciones y el proveedor elegido (en las pruebas vino vacío); la dirección de la ficha pública (`buscador.mercadopublico.cl/ficha?code=`) responde 403 a curl y no se probó en navegador.
+
+### Pendiente: calce completo de Compra Ágil (decisión del 18-11-2026)
+
+Hoy las palabras clave se comparan **solo con el nombre** de cada Compra Ágil; la descripción y los productos se piden únicamente para las que ya calzaron. Se eligió así porque calzar con el detalle de todas cuesta unas 5.900 solicitudes diarias (de 10.000) a 2-13 segundos cada una, es decir varias horas, y el servidor solo está encendido de lunes a viernes de 08:00 a 20:00.
+
+Ideas para resolverlo, a evaluar:
+
+1. **Ventana nocturna de carga**: encender el servidor de madrugada (por ejemplo 02:00 a 06:00) y completar ahí el detalle de las publicadas del día. Requiere ampliar el horario en Oracle, en el Worker de Cloudflare y en `horario.js` (hoy duplicado en los tres), y un modo «solo sincronización» para que la app no quede abierta al público a esa hora si no se quiere.
+2. **Servidor 24/7**: resuelve además los avisos fuera de horario y las compras que se publican y cierran de noche o en fin de semana.
+3. **Detalle selectivo**: pedir el detalle solo de las compras cuyo organismo, región o monto interesan a alguna empresa, para acotar el volumen.
+4. **Segundo ticket** (otra persona de la empresa) para duplicar la cuota diaria.

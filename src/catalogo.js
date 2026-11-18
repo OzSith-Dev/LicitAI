@@ -4,9 +4,10 @@
 //      a buscarlas (publicada → cerrada → adjudicada / desierta / revocada).
 //   3. Cruza el catálogo con las palabras clave de cada empresa y deja las que calzan en su listado, con los
 //      adjuntos pendientes para el bot.
-import { db, getSettings, setSetting, getKeywords, listOrganizaciones, registrarProcesoBusqueda, eliminarLicitaciones } from './db.js';
+import { db, getSettings, setSetting, getKeywords, listOrganizaciones, registrarProcesoBusqueda, eliminarLicitaciones, setPresupuesto } from './db.js';
 import { conOrg, orgId } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
+import { sincronizarCompraAgil, fichaCompraAgil, URL_FICHA_CA } from './compra-agil.js';
 import { normalizar, terminosDe, contieneTodos } from './texto.js';
 import {
   apiConfigurada, licitacionesActivas, licitacionesDelDia, detalleLicitacion, usoApiHoy,
@@ -39,26 +40,27 @@ const sync = { corriendo: false, inicio: null, fase: '', hechos: 0, total: 0, lo
 export function estadoCatalogo() {
   const s = getSettings();
   const n = db.prepare(`SELECT COUNT(*) AS total, SUM(estado_codigo = 5) AS publicadas, SUM(detalle_at IS NOT NULL AND estado_codigo = 5) AS conDetalle
-    FROM mp_licitaciones`).get();
+    FROM mp_licitaciones WHERE COALESCE(modalidad, 'licitacion') = 'licitacion'`).get();
+  const ca = db.prepare("SELECT COUNT(*) AS n FROM mp_licitaciones WHERE modalidad = 'compra_agil' AND estado_codigo = 5 AND fecha_cierre > ?").get(ahora()).n;
   return {
     configurada: apiConfigurada(), ticketDesdeEntorno: !s.chilecompraTicket && Boolean(process.env.CHILECOMPRA_TICKET),
     intervaloMin: Number(s.apiIntervaloMin) || 0, detallesPorTramo: Number(s.apiDetallesPorTramo) || 0,
     ultimaSync: s.apiUltimaSync || null, ultimoResumen: s.apiUltimoResumen ? JSON.parse(s.apiUltimoResumen) : null,
     usoHoy: usoApiHoy(), topeDiario: TOPE_API_DIARIO,
-    catalogo: { total: n.total, publicadas: n.publicadas || 0, conDetalle: n.conDetalle || 0 },
+    catalogo: { total: n.total, publicadas: n.publicadas || 0, conDetalle: n.conDetalle || 0, comprasAgiles: ca },
     corriendo: sync.corriendo, fase: sync.fase, hechos: sync.hechos, total: sync.total, log: sync.log.slice(-80),
   };
 }
 
 /* ---------- Catálogo ---------- */
 
-const nombreEstado = (codigo, texto) => ESTADOS[codigo] || texto || `Estado ${codigo}`;
+export const nombreEstado = (codigo, texto) => texto || ESTADOS[codigo] || `Estado ${codigo}`;
 
 const evento = (codigo, tipo, antes, despues) =>
   db.prepare('INSERT INTO mp_eventos (codigo, tipo, antes, despues) VALUES (?, ?, ?, ?)').run(codigo, tipo, antes ?? null, despues ?? null);
 
 /** Lleva el estado y el cierre del catálogo a las filas de todas las empresas que tienen la licitación. */
-function propagar(codigo) {
+export function propagar(codigo) {
   const c = db.prepare('SELECT estado_codigo, estado, fecha_cierre FROM mp_licitaciones WHERE codigo = ?').get(codigo);
   if (!c) return;
   if (c.estado_codigo != null) {
@@ -84,7 +86,7 @@ function avisar(codigo, tipo, detalle) {
     SELECT org_id, id, ?, ? FROM licitaciones WHERE id = ? AND papelera_desde IS NULL AND (? = 'cierre' OR favorita = 1)`).run(tipo, detalle, codigo, tipo);
 }
 
-function cambiarEstado(codigo, nuevo, texto = null) {
+export function cambiarEstado(codigo, nuevo, texto = null) {
   const c = db.prepare('SELECT estado_codigo, estado FROM mp_licitaciones WHERE codigo = ?').get(codigo);
   if (!c || c.estado_codigo === nuevo) return false;
   db.prepare('UPDATE mp_licitaciones SET estado_codigo = ?, estado = ? WHERE codigo = ?').run(nuevo, nombreEstado(nuevo, texto), codigo);
@@ -95,7 +97,7 @@ function cambiarEstado(codigo, nuevo, texto = null) {
   return true;
 }
 
-function cambiarCierre(codigo, nuevo) {
+export function cambiarCierre(codigo, nuevo) {
   const c = db.prepare('SELECT fecha_cierre FROM mp_licitaciones WHERE codigo = ?').get(codigo);
   if (!c || !nuevo || c.fecha_cierre === nuevo) return false;
   db.prepare('UPDATE mp_licitaciones SET fecha_cierre = ? WHERE codigo = ?').run(nuevo, codigo);
@@ -153,7 +155,7 @@ export const REGIONES = [['arica', 'Arica y Parinacota'], ['tarapaca', 'Tarapac�
   ['aysen', 'Aysén'], ['magallanes', 'Magallanes']];
 // Tamaños de licitación pública según su tipo
 export const TAMANOS = [['L1', 'Menos de 100 UTM'], ['LE', '100 a 1.000 UTM'], ['LP', '1.000 a 2.000 UTM'], ['LQ', '2.000 a 5.000 UTM'],
-  ['LR', 'Más de 5.000 UTM'], ['otros', 'Otros tipos (privadas, servicios especializados)']];
+  ['LR', 'Más de 5.000 UTM'], ['AG', 'Compra Ágil (hasta 100 UTM)'], ['otros', 'Otros tipos (privadas, servicios especializados)']];
 const lista = json => { try { const l = JSON.parse(json); return Array.isArray(l) ? l.map(String).filter(Boolean) : []; } catch { return []; } };
 
 /** Filtros de la empresa en curso: palabras que descartan, regiones y tamaños. */
@@ -181,7 +183,8 @@ function pasaFiltros(f, c) {
 export function aplicarFiltros() {
   const O = orgId();
   const f = filtrosEmpresa();
-  const filas = db.prepare(`SELECT l.id, l.papelera_desde, c.texto, c.region, c.tipo,
+  const conCompraAgil = getSettings().compraAgil !== 'false';
+  const filas = db.prepare(`SELECT l.id, l.papelera_desde, c.texto, c.region, c.tipo, c.modalidad,
       (SELECT COUNT(*) FROM documentos d WHERE d.org_id = l.org_id AND d.licitacion_id = l.id) AS docs
     FROM licitaciones l JOIN mp_licitaciones c ON c.codigo = l.id
     WHERE l.org_id = ? AND l.fuente = 'api' AND l.favorita = 0 AND COALESCE(l.conservar, 0) = 0
@@ -189,7 +192,7 @@ export function aplicarFiltros() {
   let quitadas = 0, devueltas = 0;
   const borrar = [];
   for (const l of filas) {
-    const pasa = pasaFiltros(f, l);
+    const pasa = pasaFiltros(f, l) && (conCompraAgil || l.modalidad !== 'compra_agil');
     if (!pasa && !l.papelera_desde) {
       if (l.docs) db.prepare("UPDATE licitaciones SET papelera_desde = datetime('now','localtime'), papelera_motivo = 'filtro' WHERE org_id = ? AND id = ?").run(O, l.id);
       else borrar.push(l.id);
@@ -246,17 +249,23 @@ export function emparejarEmpresa() {
   const O = orgId();
   const keywords = getKeywords();
   if (!keywords.length) return 0;
-  const max = Math.max(1, Number(getSettings().maxPorKeyword) || 20);
+  const s = getSettings();
+  const max = Math.max(1, Number(s.maxPorKeyword) || 20);
+  const conCompraAgil = s.compraAgil !== 'false';
   const filtros = filtrosEmpresa();
-  const candidatas = db.prepare(`SELECT codigo, texto, region, tipo FROM mp_licitaciones
-    WHERE estado_codigo = 5 AND detalle_at IS NOT NULL AND fecha_cierre > ? ORDER BY fecha_publicacion DESC`).all(ahora())
-    .filter(c => pasaFiltros(filtros, c));
+  // Licitaciones: con el detalle ya pedido. Compras Ágiles: basta el nombre que trae el listado.
+  const candidatas = db.prepare(`SELECT codigo, texto, region, tipo, COALESCE(modalidad, 'licitacion') AS modalidad FROM mp_licitaciones
+    WHERE estado_codigo = 5 AND fecha_cierre > ? AND (detalle_at IS NOT NULL OR modalidad = 'compra_agil') ORDER BY fecha_publicacion DESC`).all(ahora())
+    .filter(c => (conCompraAgil || c.modalidad !== 'compra_agil') && pasaFiltros(filtros, c));
   let nuevas = 0;
   const idsNuevas = [];
   for (const kw of keywords) {
     const terminos = terminosDe(kw);
-    const calzan = candidatas.filter(c => contieneTodos(terminos, c.texto || '')).slice(0, max);
-    for (const { codigo } of calzan) {
+    // El máximo por palabra se aplica a cada modalidad por separado: las Compras Ágiles son muchas más y,
+    // con un tope común, dejarían fuera a las licitaciones
+    const todas = candidatas.filter(c => contieneTodos(terminos, c.texto || ''));
+    const calzan = ['licitacion', 'compra_agil'].flatMap(m => todas.filter(c => c.modalidad === m).slice(0, max));
+    for (const { codigo, modalidad } of calzan) {
       const previa = db.prepare('SELECT keywords, papelera_desde FROM licitaciones WHERE org_id = ? AND id = ?').get(O, codigo);
       if (previa?.papelera_desde) continue;   // la quitaron del listado: no vuelve sola
       const kws = new Set(previa?.keywords ? previa.keywords.split('|') : []);
@@ -266,15 +275,23 @@ export function emparejarEmpresa() {
       }
       const c = db.prepare('SELECT * FROM mp_licitaciones WHERE codigo = ?').get(codigo);
       const d = JSON.parse(c.detalle_json);
+      const ag = modalidad === 'compra_agil';
+      // Compra Ágil: el bot no baja sus adjuntos (proceso "no_aplica"); se ven en Mercado Público
+      const tipo = ag ? 'Compra Ágil (hasta 100 UTM)' : TIPOS[c.tipo] || c.tipo || '';
       db.prepare(`INSERT INTO licitaciones (org_id, id, nombre, descripcion, organismo, monto, estado, estado_codigo, estado_desde, tipo, region,
-          fecha_publicacion, fecha_cierre, responsable, url_ficha, keywords, detalle_json, proceso, fuente)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'), ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', 'api')`)
-        .run(O, codigo, c.nombre, c.descripcion, c.organismo, TIPOS[c.tipo] || c.tipo || '', nombreEstado(c.estado_codigo, c.estado), c.estado_codigo,
-          TIPOS[c.tipo] || c.tipo, c.region, (c.fecha_publicacion || '').slice(0, 10) || null, c.fecha_cierre,
-          d.Comprador?.NombreUsuario || null, URL_FICHA + encodeURIComponent(codigo), kw, JSON.stringify(fichaDesdeApi(d)));
+          fecha_publicacion, fecha_cierre, responsable, url_ficha, keywords, detalle_json, proceso, fuente, modalidad)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'), ?, ?, ?, ?, ?, ?, ?, ?, ?, 'api', ?)`)
+        .run(O, codigo, c.nombre, c.descripcion, c.organismo, tipo, nombreEstado(c.estado_codigo, c.estado), c.estado_codigo,
+          tipo, c.region, (c.fecha_publicacion || '').slice(0, 10) || null, c.fecha_cierre,
+          ag ? null : d.Comprador?.NombreUsuario || null, ag ? URL_FICHA_CA + encodeURIComponent(codigo) : URL_FICHA + encodeURIComponent(codigo),
+          kw, JSON.stringify(ag ? fichaCompraAgil(d) : fichaDesdeApi(d)), ag ? 'no_aplica' : 'pendiente', ag ? 'compra_agil' : 'licitacion');
       nuevas++;
-      idsNuevas.push(codigo);
       db.prepare("INSERT OR IGNORE INTO avisos (org_id, licitacion_id, tipo, detalle) VALUES (?, ?, 'nueva', '')").run(O, codigo);
+      // Presupuesto: en Compra Ágil el monto disponible lo informa el comprador y es el dato definitivo
+      if (ag && c.monto_estimado > 0) {
+        setPresupuesto(codigo, { resultado: { valor: c.monto_estimado, moneda: c.moneda || 'CLP', fuente: 'ficha', confianza: 'alta',
+          documento: 'Ficha: Monto disponible', cita: 'Monto disponible informado por el comprador en la Compra Ágil' }, candidatos: [], nota: null });
+      } else if (!ag) idsNuevas.push(codigo);
     }
     registrarProcesoBusqueda(kw, calzan.length);
   }
@@ -334,7 +351,7 @@ export async function sincronizarCatalogo() {
   if (!apiConfigurada()) throw new Error('Falta el ticket de la API de Mercado Público.');
   Object.assign(sync, { corriendo: true, inicio: ahora(), fase: 'Publicadas', hechos: 0, total: 0, log: [] });
   const log = msg => { const l = `[${new Date().toLocaleTimeString('es-CL')}] ${msg}`; sync.log.push(l); console.log(`[API] ${l}`); };
-  const r = { publicadas: 0, nuevasCatalogo: 0, cambiosEstado: 0, cambiosCierre: 0, detalles: 0, nuevasEmpresas: 0, solicitudes: usoApiHoy(), error: null };
+  const r = { publicadas: 0, nuevasCatalogo: 0, cambiosEstado: 0, cambiosCierre: 0, detalles: 0, nuevasEmpresas: 0, comprasAgiles: 0, solicitudes: usoApiHoy(), error: null };
   const pedirDetalle = async codigo => {
     const d = await detalleLicitacion(codigo);
     r.detalles++;
@@ -371,7 +388,7 @@ export async function sincronizarCatalogo() {
 
     // 2) Seguimiento de las que alguna empresa tiene y aún pueden cambiar
     sync.fase = 'Seguimiento';
-    const seguidas = new Set(db.prepare(`SELECT DISTINCT id FROM licitaciones WHERE COALESCE(estado_codigo, 5) NOT IN (${ESTADOS_FINALES.join(', ')})`).all().map(f => f.id));
+    const seguidas = new Set(db.prepare(`SELECT DISTINCT id FROM licitaciones WHERE COALESCE(modalidad, 'licitacion') = 'licitacion' AND COALESCE(estado_codigo, 5) NOT IN (${ESTADOS_FINALES.join(', ')})`).all().map(f => f.id));
     const porRevisar = new Set();
     const estadoCat = db.prepare('SELECT estado_codigo, detalle_at FROM mp_licitaciones WHERE codigo = ?');
     for (const id of seguidas) {
@@ -411,7 +428,7 @@ export async function sincronizarCatalogo() {
     //    Primero las que ya calzan por el nombre con alguna palabra de alguna empresa; el resto, por tandas.
     sync.fase = 'Detalle de nuevas';
     const terminos = listOrganizaciones().flatMap(o => conOrg(o.id, getKeywords)).map(terminosDe);
-    const sinDetalle = db.prepare('SELECT codigo, nombre FROM mp_licitaciones WHERE estado_codigo = 5 AND detalle_at IS NULL AND vista_at = ?').all(marca);
+    const sinDetalle = db.prepare("SELECT codigo, nombre FROM mp_licitaciones WHERE COALESCE(modalidad, 'licitacion') = 'licitacion' AND estado_codigo = 5 AND detalle_at IS NULL AND vista_at = ?").all(marca);
     const prioridad = c => (terminos.some(t => contieneTodos(t, normalizar(c.nombre))) ? 0 : 1);
     const tanda = sinDetalle.sort((a, b) => prioridad(a) - prioridad(b)).slice(0, Math.max(0, Number(getSettings().apiDetallesPorTramo) || 300));
     Object.assign(sync, { hechos: 0, total: tanda.length });
@@ -433,7 +450,16 @@ export async function sincronizarCatalogo() {
     r.error = e.message;
     log(`${e instanceof ApiSinCuota ? '⏸' : '✗'} ${e.message}`);
   }
-  // 4) Cruce con las palabras clave: no usa la API, así que se hace aunque lo anterior haya fallado
+  // 4) Compra Ágil: publicadas con cambios desde la última pasada, y estado de las que siguen las empresas
+  if (!r.error || !/tope diario|cuota/i.test(r.error)) {
+    try {
+      await sincronizarCompraAgil({ log, r, fase: (f, total = 0) => Object.assign(sync, { fase: f, hechos: 0, total }), avance: () => { sync.hechos++; }, emparejar: () => { r.nuevasEmpresas += emparejarTodas(log); } });
+    } catch (e) {
+      r.errorCompraAgil = e.message;
+      log(`${e instanceof ApiSinCuota ? '⏸' : '✗'} Compra Ágil: ${e.message}`);
+    }
+  }
+  // 5) Cruce con las palabras clave: no usa la API, así que se hace aunque lo anterior haya fallado
   sync.fase = 'Cruce con palabras clave';
   r.nuevasEmpresas += emparejarTodas(log);
   r.solicitudes = usoApiHoy() - r.solicitudes;

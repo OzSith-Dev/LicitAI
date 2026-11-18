@@ -95,6 +95,11 @@
           <option value="presupuesto">Mayor presupuesto</option>
           <option value="docs">Más documentos</option>
         </select>
+        <select id="f-modalidad" aria-label="Modalidad">
+          <option value="">Todas las modalidades</option>
+          <option value="licitacion">Solo licitaciones</option>
+          <option value="compra_agil">Solo Compras Ágiles</option>
+        </select>
         <select id="f-region" aria-label="Región"><option value="">Todas las regiones</option></select>
         <label class="toggle"><input type="checkbox" id="f-fav"><span>★<span class="fav-txt">Favoritas</span></span></label>
         <button type="button" class="btn" id="btn-exportar" title="Descargar las licitaciones que se ven en el listado como archivo para Excel">Exportar</button>
@@ -513,6 +518,8 @@
                 <small class="hint">Con solo las ★, el bot visita Mercado Público únicamente por las licitaciones que te interesan. El resto igual aparece, con su ficha y su estado.</small>
               </label>
             </div>
+            <label class="switch"><input type="checkbox" id="c-compra-agil"><span class="sw-track" aria-hidden="true"></span>
+              <span><b>Incluir Compras Ágiles</b><small>Compras de hasta 100 UTM, con plazos cortos. Se buscan por su nombre; sus documentos se ven en Mercado Público</small></span></label>
             <p class="hint" id="api-modo" hidden></p>
           </div>
 

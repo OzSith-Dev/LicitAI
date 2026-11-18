@@ -185,10 +185,15 @@ const columnasDe = tabla => new Set(db.prepare(`PRAGMA table_info(${tabla})`).al
     ['papelera_motivo', 'TEXT'],
     // Seguimiento por la API: código numérico del estado, desde cuándo lo tiene y origen de la fila (api | bot)
     ['estado_codigo', 'INTEGER'], ['estado_desde', 'TEXT'], ['fuente', 'TEXT'],
+    // Modalidad de compra: NULL o 'licitacion', o 'compra_agil'
+    ['modalidad', 'TEXT'],
   ]) {
     if (!columnas.has(col)) db.exec(`ALTER TABLE licitaciones ADD COLUMN ${col} ${tipo}`);
   }
 }
+
+// Catálogo: columnas agregadas después de su primera versión
+if (!columnasDe('mp_licitaciones').has('modalidad')) db.exec('ALTER TABLE mp_licitaciones ADD COLUMN modalidad TEXT');
 
 /**
  * Paso a multiempresa: las tablas de la versión de una sola empresa se reconstruyen con org_id en la
@@ -262,6 +267,7 @@ const DEFAULTS = {
   excluir: '[]',              // palabras o frases que descartan una licitación
   regiones: '[]',             // claves de región (vacío = todo el país)
   tipos: '[]',                // tamaños de licitación: L1, LE, LP, LQ, LR, otros (vacío = todos)
+  compraAgil: 'true',         // incluir Compras Ágiles además de licitaciones
   avisosCorreo: 'diario',     // no | diario | cada: avisos de novedades por correo
   avisosHora: '09:00',        // hora del resumen diario
   apiIntervaloMin: '30',      // cada cuánto se sincroniza con la API de Mercado Público (servicio)
@@ -282,7 +288,7 @@ const DEFAULTS = {
 // Lo que pertenece a cada empresa; el resto es global
 export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar', 'autoBorrarVencidas', 'esperaMin', 'esperaMax',
   'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto',
-  'excluir', 'regiones', 'tipos', 'avisosCorreo', 'avisosHora', 'avisosUltimo', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
+  'excluir', 'regiones', 'tipos', 'compraAgil', 'avisosCorreo', 'avisosHora', 'avisosUltimo', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
 
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)
 if (!db.prepare('SELECT 1 FROM organizaciones LIMIT 1').get()) {

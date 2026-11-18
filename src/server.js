@@ -417,6 +417,7 @@ app.get('/api/config', (req, res) => {
     // Filtros de la búsqueda: palabras que descartan, regiones y tamaños (vacío = sin filtro)
     excluir: listaAjuste(s.excluir), regiones: listaAjuste(s.regiones), tipos: listaAjuste(s.tipos),
     regionesDisponibles: REGIONES, tamanosDisponibles: TAMANOS,
+    compraAgil: s.compraAgil !== 'false',
     ...(req.usuario.rol === 'admin' ? { avisos: estadoAvisos() } : {}),
     // Con la API de Mercado Público el bot no busca: solo baja adjuntos por tramos
     api: { activa: apiConfigurada(), ultimaSync: s.apiUltimaSync || null, pendientes: apiConfigurada() ? pendientesDeAdjuntos().length : 0 },
@@ -469,7 +470,8 @@ app.put('/api/config', wrap((req, res) => {
   if (Array.isArray(b.excluir)) setSetting('excluir', JSON.stringify(limpia(b.excluir)));
   if (Array.isArray(b.regiones)) setSetting('regiones', JSON.stringify(limpia(b.regiones, REGIONES.map(r => r[0]))));
   if (Array.isArray(b.tipos)) setSetting('tipos', JSON.stringify(limpia(b.tipos, TAMANOS.map(t => t[0]))));
-  if (apiConfigurada() && [b.keywords, b.excluir, b.regiones, b.tipos].some(Array.isArray)) {
+  if (b.compraAgil != null) setSetting('compraAgil', Boolean(b.compraAgil));
+  if (apiConfigurada() && ([b.keywords, b.excluir, b.regiones, b.tipos].some(Array.isArray) || b.compraAgil != null)) {
     aplicarFiltros();      // lo que dejó de calzar sale del listado; lo que vuelve a calzar, regresa
     emparejarEmpresa();    // las que ya están en el catálogo aparecen de inmediato
   }

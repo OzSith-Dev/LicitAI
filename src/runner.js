@@ -1,4 +1,4 @@
-import { getSettings, setSetting, gestionarVencidas, listOrganizaciones, crearEjecucion, cerrarEjecucion } from './db.js';
+import { db, getSettings, setSetting, gestionarVencidas, listOrganizaciones, crearEjecucion, cerrarEjecucion } from './db.js';
 import { conOrg, orgId } from './contexto.js';
 import { runBot } from './scraper.js';
 import { getPlan, verificarConsumo } from './planes.js';
@@ -41,7 +41,45 @@ export function runState() {
   const posicion = s.enCola ? cola.indexOf(orgId()) + 1 : 0;
   return { corriendo: s.corriendo || s.enCola, enCola: s.enCola, posicionCola: posicion, inicio: s.inicio,
     resumen: s.resumen, progreso: s.progreso, log: s.log.slice(-300),
-    bot: BOT_REMOTO ? (botConectado() ? 'remoto' : 'remoto-desconectado') : 'local' };
+    bot: BOT_REMOTO ? (botConectado() ? 'remoto' : 'remoto-desconectado') : 'local',
+    // Con la API: si en este momento se está revisando Mercado Público (lo nuevo aparece solo al terminar)
+    sincronizando: apiConfigurada() ? (({ corriendo, fase, hechos, total }) => (corriendo ? { fase, hechos, total } : null))(estadoCatalogo()) : null };
+}
+
+/**
+ * "Actualizar ahora" cuando se trabaja con la API de Mercado Público: (1) cruza de inmediato las palabras
+ * clave de la empresa con el catálogo, (2) pide una revisión de Mercado Público si la última no es reciente
+ * y (3) lanza el bot solo si hay adjuntos por bajar. Deja en el registro en vivo qué hizo y por qué.
+ */
+export function actualizarAhora() {
+  const org = orgId();
+  const s = estadoDe(org);
+  if (s.corriendo || s.enCola) throw new Error('Ya hay una ejecución en curso o en espera.');
+  const lineas = [];
+  const nota = t => lineas.push(`[${hora()}] ${t}`);
+  const nuevas = emparejarEmpresa();
+  const n = db.prepare(`SELECT SUM(COALESCE(modalidad, 'licitacion') = 'licitacion') AS lic, SUM(modalidad = 'compra_agil') AS ag FROM licitaciones
+    WHERE org_id = ? AND papelera_desde IS NULL AND COALESCE(estado_codigo, 5) = 5 AND (fecha_cierre IS NULL OR fecha_cierre > ?)`).get(org, ahoraIso());
+  nota(`Búsqueda con tus palabras clave en lo publicado en Mercado Público: ${nuevas ? `${nuevas} nueva(s) ahora. ` : 'nada nuevo desde la última revisión. '}`
+    + `En tu listado hay ${n.lic || 0} licitación(es) y ${n.ag || 0} Compra(s) Ágil(es) vigentes.`);
+  const cat = estadoCatalogo();
+  const minutos = cat.ultimaSync ? Math.round((Date.now() - new Date(cat.ultimaSync).getTime()) / 60_000) : null;
+  if (cat.corriendo) nota(`Mercado Público se está revisando en este momento (${cat.fase || 'en curso'}). Lo nuevo aparece solo en Licitaciones al terminar.`);
+  else if (minutos === null || minutos >= 5) {
+    sincronizarCatalogo().catch(e => console.error('[API] Sincronización:', e.message));
+    nota(`Revisando Mercado Público para traer lo publicado${minutos === null ? '' : ` en los últimos ${minutos} minutos`}. Toma unos minutos; lo nuevo aparece solo en Licitaciones.`);
+  } else nota(`Mercado Público se revisó hace ${minutos || 'menos de 1'} minuto(s); no hace falta repetirlo todavía.`);
+  const pendientes = pendientesDeAdjuntos().length;
+  if (pendientes) {
+    startRun('manual').catch(() => {});
+    s.log.unshift(...lineas, `[${hora()}] El bot bajará los adjuntos de ${pendientes} licitación(es) pendiente(s), por tramos.`);
+  } else {
+    nota(getSettings().adjuntosSolo === 'favoritas'
+      ? 'El bot no tiene adjuntos que bajar: está configurado para bajar solo los de las licitaciones que marques con ★.'
+      : 'El bot no tiene adjuntos pendientes que bajar.');
+    Object.assign(s, { log: lineas, resumen: null, progreso: null, inicio: null });
+  }
+  return runState();
 }
 
 export function stopRun() {

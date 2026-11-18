@@ -27,7 +27,7 @@ import { revisarPruebas } from './suscripcion.js';
 import { PLANES, ESTADOS_PLAN, getPlan, setPlan, setLimitesEmpresa, verificarLimite, usoPlan } from './planes.js';
 import { horarioServidor, horarioBot, normalizarHorario, validarVentanaBot } from './horario.js';
 import { consumoEmpresas, getCostos, setCostos, setPrecioEmpresa, listGastos, agregarGasto, eliminarGasto } from './consumo.js';
-import { runState, startRun, stopRun, scheduleRuns } from './runner.js';
+import { runState, startRun, stopRun, scheduleRuns, actualizarAhora } from './runner.js';
 import { montarApiBot } from './bot-api.js';
 import { apiConfigurada, probarApi } from './chilecompra.js';
 import { estadoCatalogo, sincronizarCatalogo, emparejarEmpresa, seguimientoDe, pendientesDeAdjuntos, aplicarFiltros, REGIONES, TAMANOS } from './catalogo.js';
@@ -250,7 +250,7 @@ app.patch('/api/empresas/:id', soloPropietario, wrapAuth((req, res) => {
 
 // Marca de una copia por cliente: los archivos de marca/ (o MARCA_DIR) reemplazan a los de public/
 // con la misma ruta (img/logo-*.png, marca.css). En el maestro la carpeta no existe.
-app.get(['/', '/index.html'], (req, res) => res.type('html').send(paginaConMarca('index.html')));
+app.get(['/', '/index.html'], (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(paginaConMarca('index.html')));
 app.use(express.static(path.resolve(process.env.MARCA_DIR || 'marca')));
 app.use(express.static(path.resolve('public')));
 // Copia local de los adjuntos: solo los documentos de la empresa del usuario
@@ -591,6 +591,8 @@ app.post('/api/drive/disconnect', soloAdmin, (req, res) => { disconnect(); res.j
 // --- Ejecución del bot ---
 app.get('/api/run', (req, res) => res.json(runState()));
 app.post('/api/run', wrap((req, res) => {
+  // Con la API de Mercado Público, el botón actualiza el listado y solo usa el bot si hay adjuntos por bajar
+  if (apiConfigurada()) return res.json(actualizarAhora());
   startRun('manual').catch(() => {});
   res.json(runState());
 }));

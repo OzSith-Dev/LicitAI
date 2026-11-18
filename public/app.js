@@ -907,17 +907,21 @@ async function pollRun() {
     $('#run-dot2').classList.toggle('on', s.corriendo);
     $('#run-panel').classList.toggle('corriendo', s.corriendo);
     renderRunStats(s);
-    $('#btn-run').disabled = s.corriendo;
+    // Mientras trabaja, el botón de ejecutar desaparece (queda solo Detener) para que no se pulse dos veces
+    $('#btn-run').hidden = s.corriendo;
+    $('#btn-run').disabled = s.corriendo || Date.now() < (pollRun.bloqueoHasta || 0);
     $('#btn-stop').hidden = !s.corriendo;
     const ultima = s.log[s.log.length - 1] || '';
     // Píldora del encabezado: texto corto; el detalle completo va en la vista Buscador
-    $('#run-text').textContent = s.corriendo ? 'Trabajando…'
+    $('#run-text').textContent = s.corriendo ? 'Trabajando…' : s.sincronizando ? 'Revisando Mercado Público…'
       : s.resumen && !s.resumen.error ? `Última: ${s.resumen.encontradas} encontradas`
         : s.resumen?.error ? 'Última ejecución con error' : 'Detenido';
     $('#runbar').title = s.corriendo ? ultima.replace(/^\[[^\]]+\]\s*/, '') : 'Estado del bot buscador';
     const pos = s.corriendo && s.progreso ? `${s.progreso.actual}/${s.progreso.total} · ` : '';
+    const sinc = s.sincronizando;
     $('#run-detalle').textContent = s.corriendo
       ? `Bot trabajando… ${pos}${ultima.replace(/^\[[^\]]+\]\s*/, '')}`
+      : sinc ? `Revisando Mercado Público: ${sinc.fase || 'en curso'}${sinc.total ? ` (${sinc.hechos} de ${sinc.total})` : ''}. Lo nuevo aparece solo en Licitaciones.`
       : s.resumen && !s.resumen.error
         ? `Última ejecución: ${s.resumen.encontradas} encontradas · ${s.resumen.fichas ?? s.resumen.procesadas} fichas leídas · ${s.resumen.documentos} documentos`
           + (s.resumen.pendientes ? ` · ${s.resumen.pendientes} con adjuntos pendientes (bloqueo de Mercado Público)` : '')
@@ -992,11 +996,14 @@ $('#btn-run').addEventListener('click', async () => {
   try {
     // Lo que se editó en la búsqueda y no se guardó (p. ej. una palabra recién agregada) vale para esta ejecución
     if (busquedaSinGuardar || $('#kw-input').value.trim()) { await guardarBusqueda(); loadConfig(); }
-    await api('/api/run', { method: 'POST' });
-    corriendo = true;
+    // Se bloquea de inmediato y por unos segundos: evita el doble clic mientras llega la respuesta
+    $('#btn-run').disabled = true;
+    pollRun.bloqueoHasta = Date.now() + 8000;
+    const r = await api('/api/run', { method: 'POST' });
+    corriendo = Boolean(r?.corriendo ?? true);
     clearTimeout(pollRun.t);
     pollRun();
-  } catch (e) { alert(e.message); }
+  } catch (e) { pollRun.bloqueoHasta = 0; $('#btn-run').disabled = false; alert(e.message); }
 });
 $('#btn-stop').addEventListener('click', () => api('/api/run/stop', { method: 'POST' }));
 
@@ -1101,11 +1108,12 @@ async function loadConfig() {
   }
   $('#api-modo').hidden = !c.api?.activa;
   if (c.api?.activa) $('#api-modo').textContent = `Las licitaciones y su estado llegan por la API de Mercado Público${c.api.ultimaSync ? ` (última actualización: ${new Date(c.api.ultimaSync).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })})` : ''}. El bot solo baja adjuntos: hay ${c.api.pendientes} licitación(es) esperando${c.adjuntosSolo === 'favoritas' ? ' (solo las ★)' : ''}.`;
-  // Con la API, buscar no depende del bot: lo que calza llega solo y el botón solo baja adjuntos
+  // Con la API, "ejecutar" es actualizar: cruza tus palabras con lo publicado, pide una revisión de Mercado
+  // Público si hace falta y usa el bot solo para bajar adjuntos
   if (c.api?.activa) {
-    $('#run-titulo').textContent = 'Bajar adjuntos';
-    const etiqueta = $('#btn-run span'); if (etiqueta) etiqueta.textContent = 'Bajar adjuntos ahora';
-    $('#bus-hint').innerHTML = 'Las licitaciones y Compras Ágiles que calzan con tus palabras <b>llegan solas</b> por la API de Mercado Público, sin ejecutar el bot. Al guardar, lo que ya está en el catálogo aparece de inmediato en Licitaciones.';
+    $('#run-titulo').textContent = 'Actualizar licitaciones';
+    const etiqueta = $('#btn-run span'); if (etiqueta) etiqueta.textContent = 'Actualizar ahora';
+    $('#bus-hint').innerHTML = 'Tus palabras se comparan con todo lo publicado en Mercado Público, que se revisa solo cada cierto rato. Al guardar, lo que ya calza aparece de inmediato en Licitaciones. El bot se usa únicamente para bajar adjuntos.';
   }
   if (esPropietario()) loadApi();
   pintarHorario('hb', c.horarioBot);

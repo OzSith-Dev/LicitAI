@@ -1022,8 +1022,9 @@ async function loadConfig() {
   if (![...sel.options].some(o => Number(o.value) === c.intervaloMin)) sel.add(new Option(`${c.intervaloMin} minutos`, c.intervaloMin));
   sel.value = c.intervaloMin;
   $('#c-tramo').value = c.adjuntosPorTramo;
+  $('#c-adj-solo').value = c.adjuntosSolo;
   $('#api-modo').hidden = !c.api?.activa;
-  if (c.api?.activa) $('#api-modo').textContent = `Las licitaciones y su estado llegan por la API de Mercado Público${c.api.ultimaSync ? ` (última actualización: ${new Date(c.api.ultimaSync).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })})` : ''}. El bot solo baja adjuntos: hay ${c.api.pendientes} licitación(es) esperando.`;
+  if (c.api?.activa) $('#api-modo').textContent = `Las licitaciones y su estado llegan por la API de Mercado Público${c.api.ultimaSync ? ` (última actualización: ${new Date(c.api.ultimaSync).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })})` : ''}. El bot solo baja adjuntos: hay ${c.api.pendientes} licitación(es) esperando${c.adjuntosSolo === 'favoritas' ? ' (solo las ★)' : ''}.`;
   if (esPropietario()) loadApi();
   pintarHorario('hb', c.horarioBot);
   pintarHorario('hs', c.horarioServidor);
@@ -1098,7 +1099,7 @@ async function guardarBusqueda() {
     body: { keywords, maxPorKeyword: $('#c-max').value, reprocesar: $('#c-reprocesar').checked, sigiloso: $('#c-sigiloso').checked,
       esperaMin: $('#c-espera-min').value, esperaMax: $('#c-espera-max').value,
       // Los tramos del bot los define solo un administrador
-      ...(document.body.classList.contains('es-admin') ? { intervaloMin: $('#c-intervalo').value, adjuntosPorTramo: $('#c-tramo').value } : {}) },
+      ...(document.body.classList.contains('es-admin') ? { intervaloMin: $('#c-intervalo').value, adjuntosPorTramo: $('#c-tramo').value, adjuntosSolo: $('#c-adj-solo').value } : {}) },
   });
   busquedaSinGuardar = false;
 }

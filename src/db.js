@@ -245,6 +245,7 @@ const DEFAULTS = {
   intervaloHoras: '0',
   intervaloMin: '0',          // tramo del bot de adjuntos de la empresa (0 = solo manual)
   adjuntosPorTramo: '8',      // licitaciones cuyos adjuntos baja el bot en cada tramo
+  adjuntosSolo: 'todas',      // todas | favoritas: de cuáles baja adjuntos el bot (con la API)
   apiIntervaloMin: '30',      // cada cuánto se sincroniza con la API de Mercado Público (servicio)
   apiDetallesPorTramo: '300', // detalles de licitaciones nuevas que se piden por sincronización
   chilecompraTicket: '',
@@ -262,7 +263,7 @@ const DEFAULTS = {
 };
 // Lo que pertenece a cada empresa; el resto es global
 export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar', 'autoBorrarVencidas', 'esperaMin', 'esperaMax',
-  'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'ultimaAuto', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
+  'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
 
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)
 if (!db.prepare('SELECT 1 FROM organizaciones LIMIT 1').get()) {

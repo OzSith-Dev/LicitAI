@@ -52,7 +52,7 @@ Dónde se configura:
 | Qué | Quién | Dónde |
 |---|---|---|
 | Ticket, cada cuánto se sincroniza y cuántas licitaciones nuevas por sincronización | Propietario del servicio | Configuración → API de Mercado Público (o `CHILECOMPRA_TICKET` en `.env`) |
-| Cada cuánto trabaja el bot y cuántas licitaciones por tramo | Administrador de cada empresa | Buscador → Alcance |
+| Cada cuánto trabaja el bot, cuántas licitaciones por tramo y si baja adjuntos de todas o solo de las ★ | Administrador de cada empresa | Buscador → Alcance |
 | Ventana horaria del bot | Administrador de cada empresa | Configuración → Horario del bot |
 
 Los tramos se cuentan desde la última ejecución guardada, así que sobreviven a los reinicios: al encender el servidor se retoma lo atrasado. La API permite 10.000 solicitudes al día por ticket; la app se detiene en 9.000 y muestra el consumo del día.

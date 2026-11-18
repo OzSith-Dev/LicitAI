@@ -6,6 +6,7 @@
 //      adjuntos pendientes para el bot.
 import { db, getSettings, setSetting, getKeywords, listOrganizaciones, registrarProcesoBusqueda } from './db.js';
 import { conOrg, orgId } from './contexto.js';
+import { actualizarPresupuesto } from './presupuesto.js';
 import { normalizar, terminosDe, contieneTodos } from './texto.js';
 import {
   apiConfigurada, licitacionesActivas, licitacionesDelDia, detalleLicitacion, usoApiHoy,
@@ -179,6 +180,7 @@ export function emparejarEmpresa() {
   const candidatas = db.prepare(`SELECT codigo, texto FROM mp_licitaciones
     WHERE estado_codigo = 5 AND detalle_at IS NOT NULL AND fecha_cierre > ? ORDER BY fecha_publicacion DESC`).all(ahora());
   let nuevas = 0;
+  const idsNuevas = [];
   for (const kw of keywords) {
     const terminos = terminosDe(kw);
     const calzan = candidatas.filter(c => contieneTodos(terminos, c.texto || '')).slice(0, max);
@@ -199,8 +201,13 @@ export function emparejarEmpresa() {
           TIPOS[c.tipo] || c.tipo, c.region, (c.fecha_publicacion || '').slice(0, 10) || null, c.fecha_cierre,
           d.Comprador?.NombreUsuario || null, URL_FICHA + encodeURIComponent(codigo), kw, JSON.stringify(fichaDesdeApi(d)));
       nuevas++;
+      idsNuevas.push(codigo);
     }
     registrarProcesoBusqueda(kw, calzan.length);
+  }
+  // Presupuesto inicial con el monto de la ficha, sin esperar a los adjuntos (se recalcula cuando lleguen)
+  if (idsNuevas.length) {
+    (async () => { for (const id of idsNuevas) await actualizarPresupuesto(id).catch(() => {}); })();
   }
   return nuevas;
 }
@@ -218,10 +225,14 @@ function emparejarTodas(log) {
   return total;
 }
 
-/** Licitaciones de la empresa en curso que esperan al bot para bajar sus adjuntos. */
+/**
+ * Licitaciones de la empresa en curso que esperan al bot para bajar sus adjuntos. Con "solo favoritas",
+ * el bot visita Mercado Público únicamente por las que el usuario marcó con ★ (menos visitas, menos bloqueos).
+ */
 export const pendientesDeAdjuntos = () => db.prepare(`SELECT id, nombre, url_ficha FROM licitaciones
   WHERE org_id = ? AND papelera_desde IS NULL AND proceso IN ('pendiente', 'error') AND COALESCE(estado_codigo, 5) = 5
-    AND (fecha_cierre IS NULL OR fecha_cierre > ?) ORDER BY fecha_cierre`).all(orgId(), ahora());
+    AND (fecha_cierre IS NULL OR fecha_cierre > ?) AND (? = 0 OR favorita = 1) ORDER BY fecha_cierre`)
+  .all(orgId(), ahora(), getSettings().adjuntosSolo === 'favoritas' ? 1 : 0);
 
 /* ---------- Seguimiento que ve el usuario ---------- */
 

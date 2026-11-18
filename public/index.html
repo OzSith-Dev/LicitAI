@@ -477,6 +477,13 @@
                 <span class="campo"><input type="number" id="c-tramo" min="1" max="30" step="1"><i>licit.</i></span>
                 <small class="hint">Cuántas licitaciones baja sus adjuntos en cada tramo. Pocas y espaciadas evitan el bloqueo de Mercado Público.</small>
               </label>
+              <label class="solo-admin">El bot baja adjuntos de
+                <select id="c-adj-solo">
+                  <option value="todas">Todas las que calzan con mis palabras</option>
+                  <option value="favoritas">Solo las que marco con ★</option>
+                </select>
+                <small class="hint">Con solo las ★, el bot visita Mercado Público únicamente por las licitaciones que te interesan. El resto igual aparece, con su ficha y su estado.</small>
+              </label>
             </div>
             <p class="hint" id="api-modo" hidden></p>
           </div>

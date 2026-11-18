@@ -289,7 +289,7 @@ const DEFAULTS = {
 };
 // Lo que pertenece a cada empresa; el resto es global
 export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar', 'autoBorrarVencidas', 'esperaMin', 'esperaMax',
-  'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto', 'navegador', 'perfilNavegador',
+  'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto', 'navegador', 'perfilNavegador', 'adjuntosRechazo',
   'excluir', 'regiones', 'tipos', 'compraAgil', 'avisosCorreo', 'avisosHora', 'avisosUltimo', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
 
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)

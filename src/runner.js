@@ -73,7 +73,11 @@ export function actualizarAhora() {
     nota(`Revisando Mercado Público para traer lo publicado${minutos === null ? '' : ` en los últimos ${minutos} minutos`}. Toma unos minutos; lo nuevo aparece solo en Licitaciones.`);
   } else nota(`Mercado Público se revisó hace ${minutos || 'menos de 1'} minuto(s); no hace falta repetirlo todavía.`);
   const pendientes = pendientesDeAdjuntos().length;
-  if (pendientes) {
+  const descanso = descansoAdjuntos();
+  if (pendientes && descanso > 0) {
+    nota(`Hay ${pendientes} licitación(es) con adjuntos por bajar, pero Mercado Público rechazó al bot hace poco: se retoma solo en unos ${descanso} minuto(s). Insistir antes baja más la puntuación.`);
+    Object.assign(s, { log: lineas, resumen: null, progreso: null, inicio: null });
+  } else if (pendientes) {
     startRun('manual').catch(() => {});
     s.log.unshift(...lineas, `[${hora()}] El bot bajará los adjuntos de ${pendientes} licitación(es) pendiente(s), por tramos.`);
   } else {
@@ -153,6 +157,8 @@ function finalizar(s, resumen) {
   const v = gestionarVencidas();
   if (v.movidas) log(`🗑 ${v.movidas} licitación(es) vencida(s) pasaron a la papelera`);
   if (v.borradas) log(`🗑 ${v.borradas} licitación(es) vencida(s) sin ★ se borraron automáticamente`);
+  // Tras un rechazo de la verificación conviene dejar pasar un rato: insistir de inmediato la mantiene baja
+  if (resumen.bloqueado) setSetting('adjuntosRechazo', ahoraIso());
   if (resumen.bloqueado) log('Aviso: Mercado Público bloqueó la página de adjuntos (verificación anti-bots). Las fichas sí se leyeron; los adjuntos quedan pendientes para una próxima ejecución.');
   terminar(s, s.detener ? 'detenida' : 'ok', resumen);
 }
@@ -198,6 +204,13 @@ function pedirTextoLocal(s, imagen, mensaje) {
       }
     }, 400);
   });
+}
+
+const DESCANSO_MIN = 20;   // minutos sin visitar los adjuntos después de un rechazo (medido: a los 30 ya había vuelto a 0,8)
+/** Minutos que faltan para volver a intentar los adjuntos de la empresa en curso tras un rechazo (0 = ya se puede). */
+export function descansoAdjuntos() {
+  const t = getSettings().adjuntosRechazo;
+  return t ? Math.max(0, Math.ceil(DESCANSO_MIN - (Date.now() - new Date(t).getTime()) / 60_000)) : 0;
 }
 
 /** El usuario escribió el texto de la imagen (o pidió otra imagen). */
@@ -307,7 +320,7 @@ function revisarTramos() {
         if (!dentroDeHorario(horarioVigente(o.id), ahora, MARGEN_APAGADO_MIN) || !cumplido(getSettings().ultimaAuto, min)) return;
         if (!['prueba', 'activa'].includes(getPlan().estado)) return;
         // Con la API, un tramo sin adjuntos pendientes no abre el navegador ni gasta minutos del plan
-        if (apiConfigurada()) { emparejarEmpresa(); if (!pendientesDeAdjuntos().length) return; }
+        if (apiConfigurada()) { emparejarEmpresa(); if (!pendientesDeAdjuntos().length || descansoAdjuntos() > 0) return; }
         setSetting('ultimaAuto', ahoraIso());
         startRun('programada').catch(() => {});
       } catch (e) { console.log(`[org ${o.id}] Ejecución automática omitida: ${e.message}`); }

@@ -15,7 +15,7 @@ import { cargarFoto, calcularCambios, archivosNuevos, archivosDeFoto } from './s
 
 const WEB_URL = (process.env.WEB_URL || '').replace(/\/+$/, '');
 const TOKEN = process.env.BOT_TOKEN;
-const ESPERA_COLA_MS = (Number(process.env.BOT_ESPERA_SEG) || 15) * 1000;   // cada cuánto pregunta si hay trabajo
+const ESPERA_COLA_MS = (Number(process.env.BOT_ESPERA_SEG) || 5) * 1000;   // cada cuánto pregunta si hay trabajo
 const AVANCE_MS = 2500;   // cada cuánto envía el log en vivo
 const PENDIENTE = path.join(DATA_DIR, 'resultado-pendiente.json');   // resultado que no se alcanzó a entregar
 

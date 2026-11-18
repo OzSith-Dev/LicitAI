@@ -591,7 +591,14 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
       let ficha;
       try {
         ficha = await abrirFicha(context, frame, lic.url_ficha);
-        const f = await leerFicha(ficha);
+        let f;
+        try { f = await leerFicha(ficha); } catch (e) {
+          // La ficha a veces tarda en responder: un segundo intento, directo, antes de darla por fallida
+          log('   La ficha no cargó a tiempo; se intenta de nuevo.');
+          await ficha.close().catch(() => {});
+          ficha = await abrirFicha(context, null, lic.url_ficha);
+          f = await leerFicha(ficha);
+        }
         updateFicha(lic.id, { ...f, fecha_cierre: toIso(f.cierre) });
         resumen.fichas++;
         log(`   Responsable: ${f.responsable} · Cierre: ${f.cierre} · ${f.dias_cierre || ''}`);

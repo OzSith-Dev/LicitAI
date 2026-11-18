@@ -27,7 +27,7 @@ import { revisarPruebas } from './suscripcion.js';
 import { PLANES, ESTADOS_PLAN, getPlan, setPlan, setLimitesEmpresa, verificarLimite, usoPlan } from './planes.js';
 import { horarioServidor, horarioBot, normalizarHorario, validarVentanaBot } from './horario.js';
 import { consumoEmpresas, getCostos, setCostos, setPrecioEmpresa, listGastos, agregarGasto, eliminarGasto } from './consumo.js';
-import { runState, startRun, stopRun, scheduleRuns, actualizarAhora, responderCaptcha } from './runner.js';
+import { runState, startRun, stopRun, scheduleRuns, actualizarAhora, responderCaptcha, descansoAdjuntos } from './runner.js';
 import { montarApiBot } from './bot-api.js';
 import { apiConfigurada, probarApi } from './chilecompra.js';
 import { estadoCatalogo, sincronizarCatalogo, emparejarEmpresa, seguimientoDe, pendientesDeAdjuntos, aplicarFiltros, REGIONES, TAMANOS } from './catalogo.js';
@@ -607,6 +607,8 @@ app.post('/api/licitaciones/:id/adjuntos', wrap((req, res) => {
   const l = getLicitacion(req.params.id);
   if (!l) throw new Error('Licitación no encontrada.');
   if (l.modalidad === 'compra_agil') throw new Error('Los documentos de una Compra Ágil se ven en Mercado Público.');
+  const descanso = descansoAdjuntos();
+  if (descanso > 0) throw new Error(`Mercado Público rechazó al bot hace poco. Vuelve a intentarlo en unos ${descanso} minuto(s): insistir antes baja más su puntuación.`);
   startRun('con texto de imagen', { asistida: l.id }).catch(() => {});
   res.json(runState());
 }));

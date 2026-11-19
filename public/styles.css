@@ -1463,3 +1463,6 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 #dlg-adjuntos .dlg-acciones { flex-wrap: wrap; }
 .lnk-ext { font-size: .7rem; color: var(--muted); white-space: nowrap; text-decoration: underline dotted; }
 .lnk-ext:hover { color: var(--teal); }
+.lote-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; padding: 7px 12px; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface); font-size: .82rem; color: var(--muted); }
+.lote-bar .btn-bajar { margin: 0; padding: 4px 12px; font-size: .78rem; }
+#dlg-adjuntos .adj-lote { font-weight: 700; color: var(--teal); margin: 0 0 4px; }

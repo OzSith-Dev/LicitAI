@@ -100,7 +100,10 @@ Pendiente de decidir o construir:
   clave personal (`lai_…`). Probada en Chromium real contra el simulador (`ViewAttachmentLC`, botón «Ver» por
   fila); **falta la prueba del usuario contra Mercado Público real**. Desde la versión 0.3 hace de puente: el botón
   «Descargar adjuntos» de LicitAI (`puente.js` ↔ `fondo.js`) abre la ficha en una pestaña sin foco, baja y
-  envía los archivos y la cierra; probado de punta a punta contra el simulador. Pendiente: agregar la licitación al listado
+  envía los archivos y la cierra; probado de punta a punta contra el simulador. Sobre ese puente hay **descarga en lote**
+  (barra «Descargar adjuntos de las N» sobre el listado, `lote` en `public/app.js`): hasta 10 licitaciones por lote, de a
+  una, pausa de 6 a 12 s, se detiene ante un rechazo (403); al abrir cada una queda el total exacto de documentos
+  (`adjuntos_total`). Probada solo contra el simulador. Pendiente: agregar la licitación al listado
   si no está, Compra Ágil, empaquetar o publicar en la tienda, clave visible para usuarios no administradores.
   No guardar claves de Mercado Público de los clientes.
 - Volver OmniSoft a «solo las ★» y al navegador reducido cuando termine la medición, si corresponde.

@@ -725,6 +725,7 @@ function fila(l) {
 
 function renderLicitaciones() {
   renderStats();
+  pintarLote();
   const list = filtradas();
   const visibles = list.slice(0, limite);
   $('#lista').innerHTML = visibles.map(fila).join('');
@@ -933,8 +934,9 @@ const ext = { lista: false, version: null };
 window.addEventListener('message', e => {
   if (e.source !== window || e.origin !== location.origin || !e.data?.licitaiExt) return;
   const m = e.data;
-  if (m.tipo === 'lista') { ext.lista = true; ext.version = m.version; }
+  if (m.tipo === 'lista') { ext.lista = true; ext.version = m.version; pintarLote(); }
   else if (m.tipo === 'avance' && m.id === adj.id && adj.modo === 'ext') $('#adj-estado').textContent = m.texto;
+  else if (m.tipo === 'fin' && m.id === adj.id && adj.modo === 'ext' && lote.activo) loteSigue(m);
   else if (m.tipo === 'fin' && m.id === adj.id && adj.modo === 'ext') {
     $('#dlg-adjuntos').close();
     const todos = m.enviados && m.enviados === m.total;
@@ -948,11 +950,72 @@ window.addEventListener('message', e => {
 });
 window.postMessage({ licitaiApp: true, tipo: 'hola' }, location.origin);
 
+/* ---------- Descarga en lote: los adjuntos de todas las licitaciones del listado, de a una, con la extensión ---------- */
+// Recorre las licitaciones sin adjuntos que se ven en el listado (con los filtros puestos). Cada una se abre en
+// segundo plano igual que con el botón individual, con una pausa entre ellas. Al abrirlas se conoce además cuántos
+// documentos tiene cada una. Si Mercado Público rechaza una visita, el lote se detiene en vez de insistir.
+const LOTE_MAX = 10;                        // licitaciones por lote: pocas para no cargar la puntuación del navegador
+const LOTE_PAUSA = [6000, 12000];           // pausa al azar entre una licitación y la siguiente (ms)
+const lote = { activo: false, cola: [], i: 0, docs: 0, bien: 0, fallas: [], t: null };
+const pendientesLote = () => filtradas().filter(l => puedeBajar(l) && l.url_ficha);
+
+function pintarLote() {
+  const n = ext.lista ? pendientesLote().length : 0;
+  $('#lote-bar').hidden = !n;
+  if (!n) return;
+  $('#lote-texto').textContent = `${n} licitación(es) del listado sin sus adjuntos.`;
+  $('#btn-lote').textContent = n > LOTE_MAX ? `Descargar adjuntos de las primeras ${LOTE_MAX}` : `Descargar adjuntos de ${n === 1 ? 'esta' : `las ${n}`}`;
+}
+
+$('#btn-lote').addEventListener('click', async () => {
+  const todas = pendientesLote();
+  if (!todas.length) return;
+  const cola = todas.slice(0, LOTE_MAX);
+  if (!await confirmar({ titulo: 'Descargar adjuntos en lote', tipo: 'info', aceptar: 'Empezar',
+    html: `La extensión abrirá <b>${cola.length}</b> licitación(es) en segundo plano, de a una y con una pausa entre ellas, y traerá sus adjuntos. Toma cerca de ${Math.max(1, Math.round(cola.length * 0.5))} minuto(s). No cierres esta pestaña mientras tanto; puedes cancelar cuando quieras y lo ya descargado se conserva.${todas.length > cola.length ? `<br><br>Quedarán ${todas.length - cola.length} para otro lote.` : ''}` })) return;
+  Object.assign(lote, { activo: true, cola, i: 0, docs: 0, bien: 0, fallas: [] });
+  loteAbre();
+});
+
+function loteAbre() {
+  const lic = lote.cola[lote.i];
+  bajarConExtension(lic);
+  $('#adj-lote').hidden = false;
+  $('#adj-lote').textContent = `Licitación ${lote.i + 1} de ${lote.cola.length}`;
+}
+
+/** Terminó una licitación del lote: anota el resultado y pasa a la siguiente, o cierra el lote. */
+function loteSigue(m) {
+  const lic = lote.cola[lote.i];
+  const bloqueo = /no dejó abrir/i.test(m.error || '');
+  if (m.error) lote.fallas.push(`${lic.id}: ${m.error}`);
+  else { lote.bien++; lote.docs += m.enviados || 0; if ((m.fallas || []).length) lote.fallas.push(`${lic.id}: faltaron ${m.fallas.length} archivo(s)`); }
+  lote.i++;
+  // Un rechazo de la verificación corta el lote: seguir visitando solo la baja más
+  if (bloqueo || lote.i >= lote.cola.length) return loteTermina(bloqueo ? 'Mercado Público rechazó la visita; el lote se detuvo para no insistir. Prueba de nuevo en unos minutos.' : '');
+  const pausa = LOTE_PAUSA[0] + Math.random() * (LOTE_PAUSA[1] - LOTE_PAUSA[0]);
+  $('#adj-estado').textContent = `Listo. Pausa de ${Math.round(pausa / 1000)} segundos antes de la siguiente…`;
+  adj.id = null;
+  lote.t = setTimeout(loteAbre, pausa);
+}
+
+function loteTermina(motivo = '') {
+  clearTimeout(lote.t);
+  const hechas = lote.i, total = lote.cola.length;
+  lote.activo = false;
+  adj.id = null;
+  $('#adj-lote').hidden = true;
+  if ($('#dlg-adjuntos').open) $('#dlg-adjuntos').close();
+  flash(`${motivo ? motivo + ' ' : ''}Lote: ${lote.bien} de ${total} licitación(es) con adjuntos descargados (${lote.docs} archivo(s))${hechas < total ? `; ${total - hechas} sin intentar` : ''}.${lote.fallas.length ? ' Con problemas: ' + lote.fallas.slice(0, 3).join(' · ') + (lote.fallas.length > 3 ? '…' : '') : ''}`, Boolean(motivo) || lote.bien < total, 20000);   // el resumen se queda más rato
+  loadLicitaciones({ forzar: true });
+}
+
 function bajarConExtension(lic) {
   adj.id = lic.id; adj.modo = 'ext';
   clearInterval(adj.t);
   $('#adj-lic').innerHTML = `<b>${esc(lic.id)}</b> · ${esc(lic.nombre)}`;
   $('#adj-estado').textContent = 'Pidiendo los adjuntos a la extensión…';
+  if (!lote.activo) $('#adj-lote').hidden = true;
   for (const id of ['#adj-captcha', '#adj-otra', '#adj-enviar']) $(id).hidden = true;
   $('#dlg-adjuntos').showModal();
   window.postMessage({ licitaiApp: true, tipo: 'bajar', id: lic.id, url: (lic.url_ficha || '').replace(/^http:\/\/www\.mercadopublico/, 'https://www.mercadopublico') }, location.origin);
@@ -1016,7 +1079,12 @@ $('#adj-otra').addEventListener('click', async () => {
 $('#adj-cancelar').addEventListener('click', async () => {
   clearInterval(adj.t);
   $('#dlg-adjuntos').close();
-  if (adj.modo === 'ext') { window.postMessage({ licitaiApp: true, tipo: 'cancelar', id: adj.id }, location.origin); adj.id = null; return; }
+  if (adj.modo === 'ext') {
+    if (adj.id) window.postMessage({ licitaiApp: true, tipo: 'cancelar', id: adj.id }, location.origin);
+    if (lote.activo) { clearTimeout(lote.t); lote.activo = false; $('#adj-lote').hidden = true; flash(`Lote cancelado: ${lote.bien} licitación(es) alcanzaron a bajar sus adjuntos.`, true); loadLicitaciones({ forzar: true }); }
+    adj.id = null;
+    return;
+  }
   await api('/api/run/stop', { method: 'POST' }).catch(() => {});
 });
 $('#dlg-adjuntos').addEventListener('cancel', e => { e.preventDefault(); $('#adj-cancelar').click(); });   // tecla Esc
@@ -1140,13 +1208,13 @@ let coloresBusqueda = [];
 let busquedaSinGuardar = false;   // cambios en palabras clave o alcance aún no guardados
 
 // Aviso breve: en la zona de mensajes de la vista o, si la vista no tiene, como aviso flotante
-function flash(msg, err = false) {
+function flash(msg, err = false, ms = 6000) {
   let f = $('.view:not([hidden]) .flash');
   if (!f) {
     f = $('#toast') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast', className: 'flash toast', role: 'status' }));
   }
   f.textContent = msg; f.hidden = false; f.classList.toggle('err', err);
-  clearTimeout(flash.t); flash.t = setTimeout(() => { f.hidden = true; }, 6000);
+  clearTimeout(flash.t); flash.t = setTimeout(() => { f.hidden = true; }, ms);
 }
 
 // Color de cada palabra = color de su pestaña en Licitaciones. Si aún no tiene pestaña, el que le asignará

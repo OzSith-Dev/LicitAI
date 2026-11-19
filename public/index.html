@@ -107,6 +107,11 @@
 
       <div class="kpis" id="stats"></div>
 
+      <!-- Descarga en lote con la extensión: recorre las licitaciones sin adjuntos del listado -->
+      <div class="lote-bar" id="lote-bar" hidden>
+        <span id="lote-texto"></span>
+        <button type="button" class="btn-bajar" id="btn-lote">Descargar adjuntos de todas</button>
+      </div>
       <div class="lista-head" id="lista-head">
         <span></span><span class="h-star" title="Favoritas"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2.6 2.3 4.7 5.1.7-3.7 3.6.9 5.1L10 14.3l-4.6 2.4.9-5.1L2.6 8l5.1-.7z"/></svg></span>
         <span class="h-lbl"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="2.5" width="12" height="15" rx="2"/><path d="M7 7h6M7 10h6M7 13h4"/></svg><span>Licitación</span></span>
@@ -767,6 +772,7 @@
       <h3>Descargar adjuntos</h3>
       <div class="dlg-msg">
         <p id="adj-lic"></p>
+        <p id="adj-lote" class="adj-lote" hidden></p>
         <p id="adj-estado" class="adj-estado">Abriendo la licitación en Mercado Público…</p>
         <div id="adj-captcha" hidden>
           <p>Mercado Público pide escribir el texto de esta imagen para bajar todos los archivos juntos:</p>

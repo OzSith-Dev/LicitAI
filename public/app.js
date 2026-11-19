@@ -94,7 +94,7 @@ const confianzaDe = l => l.presupuesto_fuente === 'manual'
 // Mientras falten los adjuntos, el presupuesto es provisorio: sin valor, se espera a los documentos para validarlo;
 // con el valor de la información general de la ficha, se espera a los documentos para ratificarlo.
 function pptoEspera(l) {
-  if (!puedeBajar(l)) return '';
+  if (esAgil(l) || !puedeBajar(l)) return '';   // en Compra Ágil el monto es el que informa la API: no depende de los adjuntos
   if (l.presupuesto_valor == null) return '<small class="ppto-espera" title="El presupuesto se busca también en las bases y anexos; todavía no se han descargado los adjuntos de esta licitación.">Se espera la descarga de los adjuntos para validar</small>';
   if (l.presupuesto_fuente === 'ficha') return '<small class="ppto-espera" title="Este valor viene de la información general de la licitación. Al descargar los adjuntos se compara con lo que dicen las bases.">Se espera descargar los adjuntos para ratificar el valor</small>';
   return '';

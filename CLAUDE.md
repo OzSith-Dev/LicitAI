@@ -132,6 +132,12 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
   bloqueó y no se debe rodear. Esos sitios responden 403 a curl. Probado contra el simulador; falta la prueba del
   usuario contra el sitio real con la 0.4.0. El presupuesto de una Compra Ágil no se recalcula con sus documentos.
 
+- **Extensión rumbo a la Chrome Web Store (19-11):** versión 0.4.1 sin `optional_host_permissions` ni `scripting`; habla
+  solo con `https://licitai.omnisoft.cl` (constante `LICITAI` en `extension/fondo.js`; las pruebas locales la cambian en
+  la copia de prueba) y con Mercado Público. El usuario creó la cuenta de desarrollador; el paquete, la captura y los
+  textos de la ficha quedaron en `C:\Users\crist\Downloads\LicitAI-tienda`. Falta: envío a revisión, y con la dirección
+  de la tienda cambiar el instructivo de instalación por un botón «Instalar extensión».
+
 Pendiente de decidir o construir:
 
 - **Extensión de navegador** (`extension/`, `src/extension-api.js`): prototipo hecho el 19-11. En la ventana

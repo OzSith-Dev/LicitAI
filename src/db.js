@@ -272,7 +272,7 @@ const DEFAULTS = {
   excluir: '[]',              // palabras o frases que descartan una licitación
   regiones: '[]',             // claves de región (vacío = todo el país)
   tipos: '[]',                // tamaños de licitación: L1, LE, LP, LQ, LR, otros (vacío = todos)
-  compraAgil: 'true',         // incluir Compras Ágiles además de licitaciones
+  modalidades: '',            // ambas | licitacion | compra_agil: qué se busca (vacío = ambas)
   avisosCorreo: 'diario',     // no | diario | cada: avisos de novedades por correo
   avisosHora: '09:00',        // hora del resumen diario
   apiIntervaloMin: '30',      // cada cuánto se sincroniza con la API de Mercado Público (servicio)
@@ -293,7 +293,7 @@ const DEFAULTS = {
 // Lo que pertenece a cada empresa; el resto es global
 export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar', 'autoBorrarVencidas', 'esperaMin', 'esperaMax',
   'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto', 'navegador', 'perfilNavegador', 'adjuntosRechazo',
-  'excluir', 'regiones', 'tipos', 'compraAgil', 'avisosCorreo', 'avisosHora', 'avisosUltimo', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
+  'excluir', 'regiones', 'tipos', 'compraAgil', 'modalidades', 'avisosCorreo', 'avisosHora', 'avisosUltimo', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
 
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)
 if (!db.prepare('SELECT 1 FROM organizaciones LIMIT 1').get()) {

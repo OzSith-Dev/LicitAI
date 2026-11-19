@@ -78,7 +78,7 @@ En cada licitación sin adjuntos hay un botón **Descargar adjuntos**. El bot ab
 
 ### Compra Ágil
 
-Con el mismo ticket, la sincronización trae también las **Compras Ágiles** publicadas (compras de hasta 100 UTM, con plazos cortos). Aparecen en el mismo listado con la etiqueta *Compra Ágil*, con sus filtros, seguimiento de estado (cerrada, desierta, cancelada, proveedor seleccionado), segundo llamado y avisos. Se activa o desactiva en Buscador → Alcance → *Incluir Compras Ágiles*; el máximo por palabra se aplica aparte a licitaciones y a compras ágiles.
+Con el mismo ticket, la sincronización trae también las **Compras Ágiles** publicadas (compras de hasta 100 UTM, con plazos cortos). Aparecen en el mismo listado con la etiqueta *Compra Ágil*, con sus filtros, seguimiento de estado (cerrada, desierta, cancelada, proveedor seleccionado), segundo llamado y avisos. En Buscador → Alcance → *Qué buscar* se elige entre licitaciones y Compras Ágiles juntas, solo licitaciones o solo Compras Ágiles; el máximo por palabra se aplica aparte a cada modalidad.
 
 Límites actuales:
 
@@ -88,7 +88,7 @@ Límites actuales:
 
 ### Filtros, exportación y avisos
 
-- **Filtros** (Buscador → Filtros): palabras que descartan una licitación, regiones y tamaño (L1 a LR). Se aplican a lo que llega por la API; al cambiarlos, lo que deja de calzar sale del listado (las ★ favoritas no se tocan) y lo que vuelve a calzar regresa.
+- **Filtros** (Buscador → Filtros): palabras que descartan una licitación, regiones y tamaño (L1 a LR; el tamaño solo aplica a las licitaciones). Se aplican a lo que llega por la API; al cambiarlos, lo que deja de calzar sale del listado (las ★ favoritas no se tocan) y lo que vuelve a calzar regresa.
 - **Listado**: filtro por región y botón **Exportar**, que descarga lo que se ve en pantalla como CSV para Excel.
 - **Avisos por correo** (Configuración → Avisos por correo, administrador): un solo correo con las licitaciones nuevas, los cambios de fecha de cierre, el resultado de las favoritas y las favoritas a las que les quedan menos de 48 horas. Frecuencia: un resumen al día, cada vez que hay novedades (mínimo 15 minutos entre correos) o desactivado. Lo reciben los usuarios activos con correo confirmado. Requiere el correo del servicio configurado (Configuración → Correo); mientras no lo esté, los avisos se guardan hasta 7 días.
 

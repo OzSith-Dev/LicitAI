@@ -1206,20 +1206,11 @@ async function loadConfig() {
   $('#c-adj-solo').value = c.adjuntosSolo;
   $('#c-navegador').value = c.navegador;
   $('#c-perfil').checked = c.perfilNavegador;
-  $('#c-compra-agil').checked = c.compraAgil;
+  $('#c-modalidades').value = c.modalidades;
   $('#c-excluir').value = c.excluir.join(', ');
   const casillas = (id, opciones, marcadas) => { $(id).innerHTML = opciones.map(([k, txt]) => `<label class="dia-hor"><input type="checkbox" value="${esc(k)}" ${marcadas.includes(k) ? 'checked' : ''}><span>${esc(txt)}</span></label>`).join(''); };
   casillas('#c-regiones', c.regionesDisponibles, c.regiones);
   casillas('#c-tipos', c.tamanosDisponibles, c.tipos);
-  // Aviso cuando el filtro de tamaño deja fuera a todas las licitaciones (o a todas las Compras Ágiles)
-  const avisoTipos = () => {
-    const m = [...document.querySelectorAll('#c-tipos input:checked')].map(i => i.value);
-    const soloAgil = m.length && m.every(v => v === 'AG'), sinAgil = m.length && !m.includes('AG');
-    $('#aviso-tipos').hidden = !(soloAgil || sinAgil);
-    $('#aviso-tipos').textContent = soloAgil ? 'Con esta selección solo verás Compras Ágiles: las licitaciones quedan fuera.' : 'Con esta selección no verás Compras Ágiles.';
-  };
-  $('#c-tipos').onchange = avisoTipos;
-  avisoTipos();
   if (c.avisos) {
     const a = c.avisos;
     $('#c-avisos-modo').value = a.modo;
@@ -1312,7 +1303,7 @@ async function guardarBusqueda() {
   await api('/api/config', {
     method: 'PUT',
     body: { keywords, maxPorKeyword: $('#c-max').value, reprocesar: $('#c-reprocesar').checked,
-      compraAgil: $('#c-compra-agil').checked,
+      modalidades: $('#c-modalidades').value,
       excluir: $('#c-excluir').value.split(',').map(t => t.trim()).filter(Boolean),
       regiones: [...document.querySelectorAll('#c-regiones input:checked')].map(i => i.value),
       tipos: [...document.querySelectorAll('#c-tipos input:checked')].map(i => i.value),

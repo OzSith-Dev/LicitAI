@@ -153,25 +153,34 @@ export const REGIONES = [['arica', 'Arica y Parinacota'], ['tarapaca', 'Tarapac�
   ['coquimbo', 'Coquimbo'], ['valparaiso', 'Valparaíso'], ['metropolitana', 'Metropolitana'], ['higgins', "O'Higgins"], ['maule', 'Maule'],
   ['nuble', 'Ñuble'], ['biobio', 'Biobío'], ['araucania', 'Araucanía'], ['losrios', 'Los Ríos'], ['loslagos', 'Los Lagos'],
   ['aysen', 'Aysén'], ['magallanes', 'Magallanes']];
-// Tamaños de licitación pública según su tipo
+// Tamaños de licitación pública según su tipo (no aplica a las Compras Ágiles, que son todas de hasta 100 UTM)
 export const TAMANOS = [['L1', 'Menos de 100 UTM'], ['LE', '100 a 1.000 UTM'], ['LP', '1.000 a 2.000 UTM'], ['LQ', '2.000 a 5.000 UTM'],
-  ['LR', 'Más de 5.000 UTM'], ['AG', 'Compra Ágil (hasta 100 UTM)'], ['otros', 'Otros tipos (privadas, servicios especializados)']];
+  ['LR', 'Más de 5.000 UTM'], ['otros', 'Otros tipos (privadas, servicios especializados)']];
 const lista = json => { try { const l = JSON.parse(json); return Array.isArray(l) ? l.map(String).filter(Boolean) : []; } catch { return []; } };
 
-/** Filtros de la empresa en curso: palabras que descartan, regiones y tamaños. */
+/**
+ * Qué busca la empresa: 'ambas' (licitaciones y Compras Ágiles juntas), 'licitacion' o 'compra_agil'.
+ * Reemplaza al interruptor «Incluir Compras Ágiles» de la primera versión, que se respeta si aún no se eligió.
+ */
+export const modalidadesDe = s => (['ambas', 'licitacion', 'compra_agil'].includes(s.modalidades) ? s.modalidades : s.compraAgil === 'false' ? 'licitacion' : 'ambas');
+
+/** Filtros de la empresa en curso: modalidad, palabras que descartan, regiones y tamaños. */
 function filtrosEmpresa() {
   const s = getSettings();
-  const tipos = lista(s.tipos);
-  return { excluir: lista(s.excluir).map(normalizar).filter(Boolean), regiones: lista(s.regiones), tipos: new Set(tipos), otros: tipos.includes('otros') };
+  const tipos = lista(s.tipos).filter(t => TAMANOS.some(([k]) => k === t));   // descarta valores de versiones anteriores
+  return { excluir: lista(s.excluir).map(normalizar).filter(Boolean), regiones: lista(s.regiones), tipos: new Set(tipos), otros: tipos.includes('otros'), modalidades: modalidadesDe(s) };
 }
-/** ¿La licitación del catálogo ({ texto, region, tipo }) pasa los filtros? */
+/** ¿El proceso del catálogo ({ texto, region, tipo, modalidad }) pasa los filtros? */
 function pasaFiltros(f, c) {
+  const agil = c.modalidad === 'compra_agil';
+  if (f.modalidades !== 'ambas' && (f.modalidades === 'compra_agil') !== agil) return false;
   if (f.excluir.some(x => (c.texto || '').includes(x))) return false;
   if (f.regiones.length && c.region) {
     const r = normalizar(c.region).replace(/[^a-z]/g, '');
     if (!f.regiones.some(k => r.includes(k))) return false;
   }
-  if (f.tipos.size && !(f.tipos.has(c.tipo) || (f.otros && !TAMANOS.some(([k]) => k === c.tipo)))) return false;
+  // El tamaño solo aplica a las licitaciones
+  if (!agil && f.tipos.size && !(f.tipos.has(c.tipo) || (f.otros && !TAMANOS.some(([k]) => k === c.tipo)))) return false;
   return true;
 }
 
@@ -183,7 +192,6 @@ function pasaFiltros(f, c) {
 export function aplicarFiltros() {
   const O = orgId();
   const f = filtrosEmpresa();
-  const conCompraAgil = getSettings().compraAgil !== 'false';
   const filas = db.prepare(`SELECT l.id, l.papelera_desde, c.texto, c.region, c.tipo, c.modalidad,
       (SELECT COUNT(*) FROM documentos d WHERE d.org_id = l.org_id AND d.licitacion_id = l.id) AS docs
     FROM licitaciones l JOIN mp_licitaciones c ON c.codigo = l.id
@@ -192,7 +200,7 @@ export function aplicarFiltros() {
   let quitadas = 0, devueltas = 0;
   const borrar = [];
   for (const l of filas) {
-    const pasa = pasaFiltros(f, l) && (conCompraAgil || l.modalidad !== 'compra_agil');
+    const pasa = pasaFiltros(f, l);
     if (!pasa && !l.papelera_desde) {
       if (l.docs) db.prepare("UPDATE licitaciones SET papelera_desde = datetime('now','localtime'), papelera_motivo = 'filtro' WHERE org_id = ? AND id = ?").run(O, l.id);
       else borrar.push(l.id);
@@ -251,12 +259,11 @@ export function emparejarEmpresa() {
   if (!keywords.length) return 0;
   const s = getSettings();
   const max = Math.max(1, Number(s.maxPorKeyword) || 20);
-  const conCompraAgil = s.compraAgil !== 'false';
   const filtros = filtrosEmpresa();
   // Licitaciones: con el detalle ya pedido. Compras Ágiles: basta el nombre que trae el listado.
   const candidatas = db.prepare(`SELECT codigo, texto, region, tipo, COALESCE(modalidad, 'licitacion') AS modalidad FROM mp_licitaciones
     WHERE estado_codigo = 5 AND fecha_cierre > ? AND (detalle_at IS NOT NULL OR modalidad = 'compra_agil') ORDER BY fecha_publicacion DESC`).all(ahora())
-    .filter(c => (conCompraAgil || c.modalidad !== 'compra_agil') && pasaFiltros(filtros, c));
+    .filter(c => pasaFiltros(filtros, c));
   let nuevas = 0;
   const idsNuevas = [];
   for (const kw of keywords) {
@@ -310,7 +317,6 @@ export function diagnosticoCruce() {
   const s = getSettings();
   const keywords = getKeywords();
   const max = Math.max(1, Number(s.maxPorKeyword) || 20);
-  const conCompraAgil = s.compraAgil !== 'false';
   const f = filtrosEmpresa();
   const todas = db.prepare(`SELECT texto, region, tipo, COALESCE(modalidad, 'licitacion') AS modalidad FROM mp_licitaciones
     WHERE estado_codigo = 5 AND fecha_cierre > ? AND (detalle_at IS NOT NULL OR modalidad = 'compra_agil')`).all(ahora());
@@ -321,7 +327,7 @@ export function diagnosticoCruce() {
   for (const c of todas) {
     if (!terminos.some(t => contieneTodos(t, c.texto || ''))) continue;
     calzan[c.modalidad]++;
-    if (pasaFiltros(f, c) && (conCompraAgil || c.modalidad !== 'compra_agil')) pasan[c.modalidad]++;
+    if (pasaFiltros(f, c)) pasan[c.modalidad]++;
   }
   for (const t of terminos) for (const m of ['licitacion', 'compra_agil']) {
     if (todas.filter(c => c.modalidad === m && contieneTodos(t, c.texto || '') && pasaFiltros(f, c)).length > max) topado = true;
@@ -330,7 +336,7 @@ export function diagnosticoCruce() {
   if (f.tipos.size) filtros.push('tamaño: ' + TAMANOS.filter(([k]) => f.tipos.has(k)).map(([, n]) => n).join(', '));
   if (f.regiones.length) filtros.push('regiones: ' + REGIONES.filter(([k]) => f.regiones.includes(k)).map(([, n]) => n).join(', '));
   if (f.excluir.length) filtros.push('sin las que digan: ' + lista(s.excluir).join(', '));
-  if (!conCompraAgil) filtros.push('Compras Ágiles desactivadas');
+  if (f.modalidades !== 'ambas') filtros.push(f.modalidades === 'licitacion' ? 'se buscan solo licitaciones' : 'se buscan solo Compras Ágiles');
   return { calzan, pasan, filtros, max, topado, sinDetalle: db.prepare("SELECT COUNT(*) AS n FROM mp_licitaciones WHERE COALESCE(modalidad, 'licitacion') = 'licitacion' AND estado_codigo = 5 AND detalle_at IS NULL").get().n };
 }
 

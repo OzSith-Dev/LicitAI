@@ -519,6 +519,14 @@
 
           <div class="bus-sec">
             <div class="bus-sec-tit">Alcance</div>
+            <label>Qué buscar
+              <select id="c-modalidades">
+                <option value="ambas">Licitaciones y Compras Ágiles</option>
+                <option value="licitacion">Solo licitaciones</option>
+                <option value="compra_agil">Solo Compras Ágiles</option>
+              </select>
+              <small class="hint">Las Compras Ágiles son compras de hasta 100 UTM, con plazos cortos; se buscan por su nombre.</small>
+            </label>
             <div class="grid2">
               <label>Máx. licitaciones por palabra
                 <span class="campo"><input type="number" id="c-max" min="1" max="200"><i>licit.</i></span>
@@ -549,8 +557,6 @@
                 <small class="hint">Lo normal es «Ninguna»: los adjuntos los baja tu navegador con la extensión de LicitAI (botón «Descargar adjuntos») y el bot no visita Mercado Público.</small>
               </label>
             </div>
-            <label class="switch"><input type="checkbox" id="c-compra-agil"><span class="sw-track" aria-hidden="true"></span>
-              <span><b>Incluir Compras Ágiles</b><small>Compras de hasta 100 UTM, con plazos cortos. Se buscan por su nombre; sus documentos se ven en Mercado Público</small></span></label>
             <p class="hint" id="api-modo" hidden></p>
           </div>
 
@@ -565,8 +571,7 @@
             <small class="hint">Sin marcar ninguna, se busca en todo el país.</small>
             <label>Tamaño de la licitación</label>
             <div class="dias-hor" id="c-tipos"></div>
-            <p class="doc-err" id="aviso-tipos" hidden></p>
-            <small class="hint">Sin marcar ninguno, se incluyen todos. Los filtros se aplican a las licitaciones que llegan por la API de Mercado Público.</small>
+            <small class="hint">Sin marcar ninguno, se incluyen todos. El tamaño solo aplica a las licitaciones; las Compras Ágiles se activan arriba, en «Qué buscar».</small>
           </div>
 
           <div class="bus-sec">

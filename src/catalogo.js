@@ -7,6 +7,7 @@
 import { db, getSettings, setSetting, getKeywords, listOrganizaciones, registrarProcesoBusqueda, eliminarLicitaciones, setPresupuesto } from './db.js';
 import { conOrg, orgId } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
+import { completarAnexosFicha } from './ficha.js';
 import { sincronizarCompraAgil, fichaCompraAgil, URL_FICHA_CA } from './compra-agil.js';
 import { normalizar, terminosDe, contieneTodos } from './texto.js';
 import {
@@ -506,6 +507,9 @@ export async function sincronizarCatalogo() {
   // 4) Cruce con las palabras clave: no usa la API, así que se hace aunque lo anterior haya fallado
   sync.fase = 'Cruce con palabras clave';
   r.nuevasEmpresas += emparejarTodas(log);
+  // 5) Mínimo de documentos de cada licitación, leído de su ficha pública (no usa la API ni la ventana de adjuntos)
+  sync.fase = 'Documentos de cada ficha';
+  try { r.fichas = await completarAnexosFicha(log); } catch (e) { log(`✗ Fichas: ${e.message}`); }
   r.solicitudes = usoApiHoy() - r.solicitudes;
   r.fin = ahora();
   log(`Fin: ${r.detalles} detalles, ${r.cambiosEstado} cambios de estado, ${r.nuevasEmpresas} licitaciones nuevas para las empresas · ${r.solicitudes} solicitudes (van ${usoApiHoy()} hoy)`);

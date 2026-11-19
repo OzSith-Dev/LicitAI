@@ -33,6 +33,7 @@ import { montarApiExtension, crearClaveExtension, borrarClaveExtension, estadoCl
 import { apiConfigurada, probarApi } from './chilecompra.js';
 import { estadoCatalogo, sincronizarCatalogo, emparejarEmpresa, seguimientoDe, pendientesDeAdjuntos, aplicarFiltros, modalidadesDe, REGIONES, TAMANOS } from './catalogo.js';
 import { estadoAvisos, enviarAvisos } from './avisos.js';
+import { anexosFichaDe } from './ficha.js';
 
 function wrapAuth(fn) {
   return (req, res) => { try { fn(req, res); } catch (e) { res.status(400).json({ error: e.message, codigo: e.codigo }); } };
@@ -278,6 +279,7 @@ app.get('/api/licitaciones', (req, res) => {
   gestionarVencidas();
   const lista = listLicitaciones();
   const seguimiento = seguimientoDe(lista.map(l => l.id));   // cambios de estado y resultado, según la API
+  const anexos = anexosFichaDe(lista.map(l => l.id));         // mínimo de documentos, según la ficha pública
   // Con la API: cuáles esperan su tramo del bot (el resto de las pendientes no tendrá adjuntos, p. ej. sin ★)
   const enCola = apiConfigurada() ? new Set(pendientesDeAdjuntos().map(p => p.id)) : null;
   const modoAdj = ['todas', 'favoritas'].includes(getSettings().adjuntosSolo) ? getSettings().adjuntosSolo : 'ninguna';
@@ -285,6 +287,7 @@ app.get('/api/licitaciones', (req, res) => {
   const lics = lista.map(l => ({
     ...l,
     seguimiento: seguimiento[l.id] || null,
+    anexos_ficha: anexos[l.id] ?? null,
     adjuntos_cola: enCola ? enCola.has(l.id) : null,
     adjuntos_solo_favoritas: soloFavoritas,
     adjuntos_con_extension: modoAdj === 'ninguna',

@@ -675,6 +675,8 @@ function detalleHtml(l) {
 function docsFila(l, conDocs) {
   const total = l.adjuntos_total ?? (l.documentos.length || null);
   if (esAgil(l)) return total == null ? '' : `<small class="docs-prog" title="Documentos publicados en Mercado Público para esta Compra Ágil">${total} doc${total === 1 ? '' : 's'} en Mercado Público</small>`;
+  // Sin el total: el mínimo que muestra la ficha pública (los anexos que el comprador asoció a la oferta)
+  if (total == null && l.anexos_ficha > 0) return `<small class="docs-prog" title="Al menos ${l.anexos_ficha}: son los documentos enlazados en la ficha de Mercado Público. Puede haber más (por ejemplo, las bases); el total se conoce al abrir los adjuntos.">${l.anexos_ficha}+ docs por bajar</small>`;
   if (total == null) return '<small class="docs-prog" title="Mercado Público no informa cuántos adjuntos tiene una licitación hasta que se abre su ventana de adjuntos. Se sabrá al descargarlos.">cantidad por conocer</small>';
   const falta = Math.max(0, total - conDocs);
   return `<small class="docs-prog" title="${conDocs} de ${total} documentos descargados${falta ? `; faltan ${falta}` : ''}"><span class="prog ${total && conDocs >= total ? 'lleno' : ''}"><i style="width:${total ? Math.min(100, Math.round(conDocs / total * 100)) : 0}%"></i></span>${conDocs}/${total} docs${falta && puedeBajar(l) ? ` · ${falta} por bajar` : ''}</small>`;

@@ -191,6 +191,8 @@ const columnasDe = tabla => new Set(db.prepare(`PRAGMA table_info(${tabla})`).al
     ['adjuntos_intento', 'TEXT'],
     // Cuántos adjuntos tiene publicados en Mercado Público (se sabe al abrir su ventana de adjuntos, o por la API en Compra Ágil)
     ['adjuntos_total', 'INTEGER'],
+    // Por qué falló la última descarga automática con la extensión (NULL = no ha fallado): no se reintenta sola
+    ['adjuntos_fallo', 'TEXT'],
   ]) {
     if (!columnas.has(col)) db.exec(`ALTER TABLE licitaciones ADD COLUMN ${col} ${tipo}`);
   }

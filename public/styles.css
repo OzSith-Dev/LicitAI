@@ -1497,3 +1497,5 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 .legal-nav, .legal-fecha, .legal-pie { color: var(--muted); font-size: .85rem; }
 .legal-pie { margin-top: 34px; padding-top: 14px; border-top: 1px solid var(--border); }
 .login-pie a { color: inherit; }
+
+.adj-fallo { color: var(--danger); font-size: .72rem; cursor: help; }

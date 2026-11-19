@@ -406,6 +406,13 @@ app.post('/api/ia/probar', soloPropietario, wrap(async (req, res) => {
   res.json({ ok: true, proveedor: ia.nombre, modelo: ia.modelo });
 }));
 
+// La descarga automática con la extensión falló para esta licitación: se anota para no reintentarla sola
+// (queda el botón «Descargar adjuntos»). Se borra cuando una descarga termina bien (extension-api.js).
+app.post('/api/licitaciones/:id/adjuntos-fallo', wrap((req, res) => {
+  const motivo = String(req.body?.motivo || 'No se pudo descargar').replace(/\s+/g, ' ').trim().slice(0, 200);
+  res.json({ ok: Boolean(actualizarLicitacion(req.params.id, { adjuntos_fallo: motivo })) });
+}));
+
 // Quitar del listado = enviar a la papelera (desde ahí se restaura o se elimina definitivamente)
 app.post('/api/licitaciones/:id/papelera', wrap((req, res) => {
   if (!enviarAPapelera(req.params.id)) throw new Error('La licitación no existe o ya está en la papelera.');

@@ -58,9 +58,10 @@ const avisar = (pestana, datos) => chrome.tabs.sendMessage(pestana, { puente: da
 async function puenteBajar({ id, url }, origen) {
   let u;
   try { u = new URL(url); } catch { return { ok: false, error: 'La dirección de la ficha no es válida.' }; }
-  // Solo fichas de licitación de un sitio para el que la extensión tiene permiso (Mercado Público)
-  if (!/\/Procurement\/Modules\/RFB\/DetailsAcquisition\.aspx$/i.test(u.pathname) || !(await chrome.permissions.contains({ origins: [u.origin + '/*'] }))) {
-    return { ok: false, error: 'Esa dirección no es una ficha de licitación de Mercado Público.' };
+  // Solo fichas de licitación o de Compra Ágil de un sitio para el que la extensión tiene permiso (Mercado Público)
+  const esFicha = /\/Procurement\/Modules\/RFB\/DetailsAcquisition\.aspx$/i.test(u.pathname) || (u.pathname === '/ficha' && u.searchParams.has('code'));
+  if (!esFicha || !(await chrome.permissions.contains({ origins: [u.origin + '/*'] }))) {
+    return { ok: false, error: 'Esa dirección no es una ficha de Mercado Público.' };
   }
   const { url: licitai, clave } = await config();
   if (!licitai || !clave) return { ok: false, error: 'Conecta la extensión con tu cuenta de LicitAI (ícono de la extensión).' };

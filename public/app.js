@@ -244,6 +244,7 @@ async function loadLicitaciones({ forzar = false } = {}) {
   pintarRegiones();
   await loadBusquedas();
   renderLicitaciones();
+  autoRevisar();
 }
 
 /* ---------- Pestañas de búsqueda (una por palabra clave) ---------- */
@@ -349,7 +350,11 @@ $('#dlg-confirm').addEventListener('click', e => { if (e.target === e.currentTar
 const ESTADO_MP = { 6: ['Cerrada', 'warn'], 7: ['Desierta', 'danger'], 8: ['Adjudicada', 'ok'], 18: ['Revocada', 'danger'], 19: ['Suspendida', 'warn'] };
 const esAgil = l => l.modalidad === 'compra_agil';
 // Se puede pedir la descarga de adjuntos de una licitación que aún no los tiene (las Compras Ágiles no tienen esta vía)
-const puedeBajar = l => !esAgil(l) && ['pendiente', 'error', 'con_errores'].includes(l.proceso);
+// Compra Ágil: sus adjuntos se bajan desde la ficha pública con la extensión (versión 0.4 o posterior); se sabe
+// cuántos tiene por la API. Licitación: mientras su proceso no esté completo.
+const conArchivo = l => l.documentos.filter(d => d.local_url || d.drive_url).length;
+const extAgil = () => ext.lista && Number.parseFloat(ext.version) >= 0.4;
+const puedeBajar = l => (esAgil(l) ? extAgil() && l.adjuntos_total > 0 && conArchivo(l) < l.adjuntos_total : ['pendiente', 'error', 'con_errores'].includes(l.proceso));
 // En Compra Ágil los estados se llaman distinto (Proveedor seleccionado, Cancelada): se usa el nombre que entrega la API
 const estadoMp = l => {
   if (!l.estado_codigo || l.estado_codigo === 5) return null;
@@ -672,7 +677,7 @@ function detalleHtml(l) {
     <div class="det-col">
       ${pptoDetalle(l)}
       <div class="caja docs"><h4>Documentos (${l.documentos.length})${puedeBajar(l) && !enCola(l.id) ? ' <button type="button" class="btn-bajar" data-act="bajar">Descargar adjuntos</button>' : ''}</h4>
-        <div class="caja-scroll">${l.documentos.length ? l.documentos.map(d => docRow(d, fuente, l.drive_folder_url)).join('') : `<div class="doc"><span></span><div class="doc-sub">${esAgil(l) ? 'Los documentos de una Compra Ágil se ven en Mercado Público (botón de abajo).' : 'Sin documentos descargados'}</div></div>`}</div>
+        <div class="caja-scroll">${l.documentos.length ? l.documentos.map(d => docRow(d, fuente, l.drive_folder_url)).join('') : `<div class="doc"><span></span><div class="doc-sub">${esAgil(l) ? (l.adjuntos_total > 0 ? 'Los documentos de esta Compra Ágil se bajan con la extensión de navegador (botón «Descargar adjuntos» del listado) o se ven en Mercado Público.' : 'Esta Compra Ágil no tiene documentos publicados.') : 'Sin documentos descargados'}</div></div>`}</div>
       </div>
     </div>
     <div class="det-links">
@@ -687,7 +692,7 @@ function detalleHtml(l) {
 // Ágil lo entrega la API, pero sus archivos se ven en Mercado Público.
 function docsFila(l, conDocs) {
   const total = l.adjuntos_total ?? (l.documentos.length || null);
-  if (esAgil(l)) return total == null ? '' : `<small class="docs-prog" title="Documentos publicados en Mercado Público para esta Compra Ágil">${total} doc${total === 1 ? '' : 's'} en Mercado Público</small>`;
+  if (esAgil(l) && !conDocs) return total == null ? '' : `<small class="docs-prog" title="Documentos publicados en Mercado Público para esta Compra Ágil">${total} doc${total === 1 ? '' : 's'} en Mercado Público</small>`;
   // Sin el total: el mínimo que muestra la ficha pública (los anexos que el comprador asoció a la oferta)
   if (total == null && l.anexos_ficha > 0) return `<small class="docs-prog" title="Al menos ${l.anexos_ficha}: son los documentos enlazados en la ficha de Mercado Público. Puede haber más (por ejemplo, las bases); el total se conoce al abrir los adjuntos.">${l.anexos_ficha}+ docs por bajar</small>`;
   if (total == null) return '<small class="docs-prog" title="Mercado Público no informa cuántos adjuntos tiene una licitación hasta que se abre su ventana de adjuntos. Se sabrá al descargarlos.">cantidad por conocer</small>';
@@ -702,7 +707,10 @@ function fila(l) {
   let [pTxt, pCls] = PROCESO[l.proceso] || [l.proceso, ''];
   let pTit = l.error || pTxt;
   // Con la API, "pendiente" se refiere solo a los adjuntos: en cola para un tramo del bot, o sin adjuntos
-  if (l.proceso === 'no_aplica') pTit = 'Los documentos de una Compra Ágil se ven en Mercado Público';
+  if (l.proceso === 'no_aplica') {
+    pTit = 'Los documentos de una Compra Ágil se ven en Mercado Público; con la extensión de LicitAI también se bajan';
+    if (l.adjuntos_total > 0 && conArchivo(l) >= l.adjuntos_total) [pTxt, pCls, pTit] = ['Docs listos', 'ok', 'Los documentos de esta Compra Ágil ya están en LicitAI'];
+  }
   if (l.proceso === 'pendiente' && l.adjuntos_cola != null) {
     [pTxt, pCls] = l.adjuntos_cola ? ['En cola', 'info'] : ['Sin adjuntos', ''];
     pTit = l.adjuntos_cola ? 'El bot bajará sus adjuntos en un próximo tramo'
@@ -728,7 +736,8 @@ function fila(l) {
       <div class="col-cierre"><span class="pill ${c.cls}" title="${esc(c.txt)}">${ICO_RELOJ_P}${esc(c.corto)}</span><small title="${esc(fmtFecha(l.fecha_cierre))}">${esc(fmtCorta(l.fecha_cierre))}</small></div>
       <div class="col-estado">${enCola(l.id) ? obtHtml(enCola(l.id)) : `<span class="pill ${pCls}" title="${esc(pTit)}"><svg viewBox="0 0 20 20" aria-hidden="true">${ICO_PROCESO[pCls] ?? ''}</svg>${esc(pTxt)}</span>
         ${docsFila(l, conDocs)}
-        ${puedeBajar(l) ? `<button type="button" class="btn-bajar" data-act="bajar" title="Baja todos los adjuntos de una vez; Mercado Público pide escribir el texto de una imagen">Descargar adjuntos</button>
+        ${puedeBajar(l) && l.adjuntos_fallo ? `<small class="adj-fallo" title="La descarga automática no resultó: ${esc(l.adjuntos_fallo)} No se reintenta sola; usa el botón.">Falló la descarga</small>` : ''}
+        ${puedeBajar(l) ? `<button type="button" class="btn-bajar" data-act="bajar" title="${ext.lista ? 'Los baja tu navegador con la extensión de LicitAI, en segundo plano' : 'Baja todos los adjuntos de una vez; Mercado Público pide escribir el texto de una imagen'}">Descargar adjuntos</button>
           ${l.url_ficha ? `<a class="lnk-ext" href="${esc(l.url_ficha.replace(/^http:/, 'https:'))}" target="_blank" rel="noopener" data-act="ext" title="Abre la ficha en Mercado Público. Con la extensión de LicitAI instalada, ahí aparece el botón para enviar los adjuntos desde tu navegador">con la extensión ↗</a>` : ''}` : ''}`}</div>
       <button type="button" class="fila-del" data-act="del" title="Enviar a la papelera" aria-label="Enviar ${esc(l.id)} a la papelera"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12M8.5 9v5.5M11.5 9v5.5"/></svg></button>
     </div>
@@ -949,7 +958,7 @@ const ext = { lista: false, version: null };
 window.addEventListener('message', e => {
   if (e.source !== window || e.origin !== location.origin || !e.data?.licitaiExt) return;
   const m = e.data;
-  if (m.tipo === 'lista') { ext.lista = true; ext.version = m.version; pintarLote(); }
+  if (m.tipo === 'lista') { ext.lista = true; ext.version = m.version; pintarLote(); autoRevisar(); }
   else if (m.tipo === 'avance') colaAvance(m);
   else if (m.tipo === 'fin') colaFin(m);
 });
@@ -995,7 +1004,14 @@ function pintarLote() {
   const n = ext.lista ? pendientesLote().length : 0;
   bar.hidden = !n;
   if (!n) return;
-  $('#lote-texto').textContent = `${n} licitación(es) del listado sin sus adjuntos.`;
+  const descanso = autoDescansoHasta();
+  const hora = t => new Date(t).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const esperan = candidatasAuto().length;
+  $('#lote-texto').textContent = `${n} licitación(es) del listado sin sus adjuntos.`
+    + (!autoActiva() ? ' La descarga automática está desactivada.'
+      : Date.now() < descanso ? ` La descarga automática descansa hasta las ${hora(descanso)} porque Mercado Público rechazó una visita.`
+        : esperan ? ` La descarga automática sigue con ${esperan === 1 ? 'la que falta' : `las ${esperan} que faltan`}${Date.now() < auto.sigue ? ` a las ${hora(auto.sigue)}` : ' en un momento'}.`
+          : ' La descarga automática ya las intentó: usa el botón de cada una.');
   $('#btn-lote').textContent = n > LOTE_MAX ? `Descargar adjuntos de las primeras ${LOTE_MAX}` : `Descargar adjuntos de ${n === 1 ? 'esta' : `las ${n}`}`;
 }
 
@@ -1010,11 +1026,12 @@ $('#btn-lote').addEventListener('click', async () => {
 });
 
 /** Anota licitaciones en la cola y la echa a andar si estaba detenida. */
-function encolar(lics) {
+function encolar(lics, auto = false) {
   const nuevas = lics.filter(l => l.url_ficha && !enCola(l.id));
   if (!nuevas.length) return;
-  if (!cola.items.length) Object.assign(cola, { total: 0, hechas: 0, bien: 0, docs: 0, canceladas: 0, fallas: [] });
-  for (const l of nuevas) cola.items.push({ id: l.id, url: l.url_ficha.replace(/^http:\/\/www\.mercadopublico/, 'https://www.mercadopublico'), estado: 'espera', n: 0, total: 0, texto: '' });
+  if (!cola.items.length) Object.assign(cola, { total: 0, hechas: 0, bien: 0, docs: 0, canceladas: 0, fallas: [], auto });
+  if (!auto) cola.auto = false;   // si el usuario pide una, la tanda deja de ser «solo automática» (resumen y aviso al cerrar)
+  for (const l of nuevas) cola.items.push({ id: l.id, url: l.url_ficha.replace(/^http:\/\/www\.mercadopublico/, 'https://www.mercadopublico'), estado: 'espera', n: 0, total: 0, texto: '', auto });
   cola.total += nuevas.length;
   renderLicitaciones();
   if (!cola.actual && !cola.t) colaSigue();
@@ -1051,10 +1068,20 @@ function colaFin(m) {
   if (it.cancelada) cola.canceladas++;
   else if (m.error) cola.fallas.push(`${it.id}: ${m.error}`);
   else { cola.bien++; cola.docs += m.enviados || 0; if ((m.fallas || []).length) cola.fallas.push(`${it.id}: faltaron ${m.fallas.length} archivo(s)`); }
+  const rechazo = !it.cancelada && /no dejó abrir/i.test(m.error || '');
+  // Descarga automática que no resultó (o que el usuario detuvo): se anota para no reintentarla sola; queda su botón.
+  // Un rechazo de la verificación no es culpa de la licitación: esa se vuelve a intentar tras el descanso.
+  const motivo = it.cancelada ? 'La detuviste' : m.error || ((m.fallas || []).length ? `Faltaron ${m.fallas.length} archivo(s)` : '');
+  if (it.auto && motivo && !rechazo) api(`/api/licitaciones/${encodeURIComponent(it.id)}/adjuntos-fallo`, { method: 'POST', body: { motivo } }).catch(() => {});
+  if (!motivo) autoDescanso(false);
   // Un rechazo de la verificación vacía la cola: seguir visitando solo baja más la puntuación
-  if (!it.cancelada && /no dejó abrir/i.test(m.error || '')) return colaTermina('Mercado Público rechazó la visita y la cola se detuvo para no insistir. Prueba de nuevo en unos minutos.');
+  if (rechazo) {
+    const hasta = autoDescanso(true);
+    return colaTermina(`Mercado Público rechazó la visita y la cola se detuvo para no insistir.${autoActiva() ? ` La descarga automática descansa hasta las ${new Date(hasta).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false })}.` : ' Prueba de nuevo en unos minutos.'}`);
+  }
   if (!cola.items.length) return colaTermina();
-  cola.t = setTimeout(colaSigue, LOTE_PAUSA[0] + Math.random() * (LOTE_PAUSA[1] - LOTE_PAUSA[0]));
+  const pausa = cola.items.every(x => x.auto) ? AUTO_PAUSA : LOTE_PAUSA;
+  cola.t = setTimeout(colaSigue, pausa[0] + Math.random() * (pausa[1] - pausa[0]));
   loadLicitaciones({ forzar: true });
 }
 
@@ -1066,7 +1093,9 @@ function colaTermina(motivo = '') {
   const texto = una
     ? (cola.canceladas ? 'Descarga cancelada.' : cola.fallas[0] || (cola.docs ? `${cola.docs} adjunto(s) descargados con tu navegador.` : 'Los adjuntos de esa licitación ya estaban en LicitAI.'))
     : `${motivo ? motivo + ' ' : ''}Adjuntos: ${cola.bien} de ${cola.total} licitación(es) listas (${cola.docs} archivo(s))${cola.canceladas ? `; ${cola.canceladas} detenida(s)` : ''}${sin > 0 ? `; ${sin} sin intentar` : ''}.${cola.fallas.length ? ' Con problemas: ' + cola.fallas.slice(0, 3).join(' · ') + (cola.fallas.length > 3 ? '…' : '') : ''}`;
-  flash(texto, Boolean(motivo) || cola.fallas.length > 0 || cola.bien < cola.total, una ? 6000 : 20000);
+  // Una tanda automática sin novedades (nada bajado, nada fallado) no interrumpe con un aviso
+  if (!cola.auto || motivo || cola.docs || cola.fallas.length) flash(texto, Boolean(motivo) || cola.fallas.length > 0 || cola.bien < cola.total, una || cola.auto ? 6000 : 20000);
+  if (cola.auto && !motivo) auto.sigue = Date.now() + AUTO_ENTRE_TANDAS;
   loadLicitaciones({ forzar: true });
 }
 
@@ -1085,13 +1114,61 @@ function colaQuitar(id) {
 }
 
 function colaDetener() {
+  if (cola.items.some(x => x.auto) && autoActiva()) { autoPoner(false); flash('Descarga automática desactivada. Puedes volver a activarla en Configuración → Extensión de navegador.', false, 9000); }
   cola.items = cola.items.filter(x => x === cola.actual);   // las que esperaban quedan «sin intentar»
   if (cola.actual) colaQuitar(cola.actual.id); else colaTermina();
   renderLicitaciones();
 }
 
 // La cola vive en esta pestaña: el navegador pregunta antes de cerrarla o recargarla con descargas a medias
-window.addEventListener('beforeunload', e => { if (cola.items.length) { e.preventDefault(); e.returnValue = ''; } });
+// (las automáticas no preguntan: se retoman solas al volver)
+window.addEventListener('beforeunload', e => { if (cola.items.some(x => !x.auto)) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------- Descarga automática: lo pendiente se anota solo en la cola ---------- */
+// Con la extensión conectada y esta pestaña abierta, las licitaciones sin adjuntos entran solas a la cola: tandas
+// cortas, pausas más largas que las manuales y un descanso entre tandas. Una que falla queda anotada en el servidor
+// (`adjuntos_fallo`) y no se reintenta sola: conserva su botón «Descargar adjuntos». Ante un rechazo de la
+// verificación de Mercado Público todo descansa (30 min, y el doble cada vez que se repite, hasta 4 h).
+// La preferencia y el descanso son de este navegador, igual que la extensión.
+const AUTO_PAUSA = [20000, 40000];          // pausa entre licitaciones de una tanda automática (ms)
+const AUTO_ENTRE_TANDAS = 5 * 60 * 1000;    // descanso entre una tanda automática y la siguiente
+const AUTO_REVISAR = 5 * 60 * 1000;         // cada cuánto se mira si llegaron licitaciones nuevas
+const auto = { sigue: 0, id: Math.random().toString(36).slice(2) };
+const guardado = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* sin almacenamiento: vale por esta sesión */ } return null; };
+const autoActiva = () => guardado('descargaAuto') !== 'no';
+function autoPoner(si) { guardado('descargaAuto', si ? null : 'no'); const c = $('#c-auto-adj'); if (c) c.checked = si; pintarLote(); if (si) autoRevisar(); }
+const autoDescansoHasta = () => Number(guardado('descargaAutoDescanso') || 0);
+/** Tras un rechazo: descanso creciente. Tras una descarga lograda: se olvidan los rechazos. Devuelve hasta cuándo descansa. */
+function autoDescanso(rechazo) {
+  if (!rechazo) { guardado('descargaAutoRechazos', null); return 0; }
+  const n = Number(guardado('descargaAutoRechazos') || 0) + 1;
+  const hasta = Date.now() + Math.min(30 * 2 ** (n - 1), 240) * 60 * 1000;
+  guardado('descargaAutoRechazos', String(n)); guardado('descargaAutoDescanso', String(hasta));
+  return hasta;
+}
+/** Una sola pestaña hace de descargadora automática: la que renueva este turno; las demás esperan a que venza. */
+function autoTurno() {
+  const [quien, cuando] = (guardado('descargaAutoTurno') || '').split('|');
+  if (quien && quien !== auto.id && Date.now() - Number(cuando) < 90 * 1000) return false;
+  guardado('descargaAutoTurno', `${auto.id}|${Date.now()}`);
+  return true;
+}
+$('#c-auto-adj').checked = autoActiva();
+$('#c-auto-adj').addEventListener('change', e => { autoPoner(e.target.checked); flash(e.target.checked ? 'Descarga automática activada en este navegador.' : 'Descarga automática desactivada en este navegador.'); });
+const candidatasAuto = () => licitaciones.filter(l => puedeBajar(l) && l.url_ficha && !l.adjuntos_fallo && !enCola(l.id));
+function autoRevisar() {
+  if (!autoActiva() || !ext.lista || cola.items.length || Date.now() < auto.sigue || Date.now() < autoDescansoHasta()) return;
+  const c = candidatasAuto();
+  if (!c.length || !autoTurno()) return;
+  encolar(c.slice(0, LOTE_MAX), true);
+}
+setInterval(() => {
+  if (cola.items.length) return void (cola.items.some(x => x.auto) && autoTurno());   // mantiene el turno mientras trabaja
+  if (!autoActiva() || !ext.lista) return;
+  if (Date.now() - (auto.ultima || 0) < AUTO_REVISAR) return autoRevisar();   // p. ej. terminó el descanso entre tandas
+  auto.ultima = Date.now();
+  loadLicitaciones().then(autoRevisar).catch(() => {});
+}, 60 * 1000);
 
 async function bajarAdjuntos(lic) {
   if (ext.lista && lic.url_ficha) return encolar([lic]);

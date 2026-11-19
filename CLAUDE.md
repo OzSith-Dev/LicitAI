@@ -67,7 +67,7 @@ Idioma del producto, del código (nombres, comentarios, commits) y de la convers
 - Los datos de la API traen nombres, correos y teléfonos de funcionarios: se guardan sin correos ni teléfonos y no
   se usan para contacto comercial.
 
-## Estado y pendientes (al 19-11-2026, commit `051dbc4`)
+## Estado y pendientes (al 19-11-2026, commit vigente: ver `git log`)
 
 Hecho y en producción:
 
@@ -117,6 +117,20 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
   de 13). Solo está en la ventana «Ver adjuntos». Por eso el bot tiene el modo `adjuntosSolo = 'contar'`: abre esa
   ventana, anota `adjuntos_total` y no descarga. OmniSoft quedó en «contar», 1 licitación por tramo, tramo cada 60 min.
   `MP_BASE` (variable de entorno) apunta el bot al simulador local para pruebas.
+
+- **Descarga automática de adjuntos (19-11):** con LicitAI abierto y la extensión conectada, lo pendiente entra solo a
+  la cola (`autoRevisar` en `public/app.js`): tandas de hasta 10, pausa de 20 a 40 s, 5 min entre tandas, revisión de
+  novedades cada 5 min, una sola pestaña a la vez. Si una falla queda `licitaciones.adjuntos_fallo` y no se reintenta
+  sola (conserva su botón). Ante un rechazo (403) descansa 30 min, y el doble cada vez, hasta 4 h. Interruptor en
+  Configuración → Extensión (preferencia y descanso viven en `localStorage` de ese navegador). Probado solo contra el
+  simulador.
+- **Adjuntos de Compra Ágil (19-11, extensión 0.4.0, `extension/agil.js`):** la ficha pública
+  (`buscador.mercadopublico.cl/ficha?code=`) abre sin verificación y lista sus adjuntos. La página pide un acceso
+  público (`servicios-prd…/v1/auth/publico`), la lista (`servicios-compra-agil…/v1/adjuntos-compra-agil/listar/<código>`)
+  y cada archivo (`…/descargar/<id>`); la extensión hace lo mismo desde esa ficha, en el navegador del usuario. Medido
+  con dos visitas en navegador real (una descarga). **No hacerlo desde el servidor**: el clasificador de permisos lo
+  bloqueó y no se debe rodear. Esos sitios responden 403 a curl. Probado contra el simulador; falta la prueba del
+  usuario contra el sitio real con la 0.4.0. El presupuesto de una Compra Ágil no se recalcula con sus documentos.
 
 Pendiente de decidir o construir:
 

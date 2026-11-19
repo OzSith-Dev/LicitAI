@@ -166,9 +166,11 @@
       <div class="panel" id="panel-extension">
         <div class="bus-head">
           <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3.5h4v3h4v4h-2.2a1.8 1.8 0 1 0 0 3.6H16v2.4H4v-9h4z"/></svg></span>
-          <div><h2>Extensión de navegador</h2><p class="hint">Con la extensión de LicitAI para Chrome, al abrir «Ver adjuntos» en una licitación de Mercado Público aparece un botón que envía los archivos a tu cuenta. Los baja tu propio navegador, así que no dependen del bot.</p></div>
+          <div><h2>Extensión de navegador</h2><p class="hint">Con la extensión de LicitAI para Chrome, tu propio navegador baja los adjuntos de las licitaciones y de las Compras Ágiles desde Mercado Público y los envía a tu cuenta; no dependen del bot. Las Compras Ágiles necesitan la versión 0.4 o posterior.</p></div>
         </div>
         <div id="ext-status" class="drive-status"></div>
+        <label class="switch"><input type="checkbox" id="c-auto-adj"><span class="sw-track" aria-hidden="true"></span>
+          <span>Descargar los adjuntos automáticamente<small class="hint" style="display:block">Con LicitAI abierto en este navegador y la extensión conectada, los adjuntos de las licitaciones nuevas se bajan solos, de a una y con pausas. Si una falla, queda su botón «Descargar adjuntos». Vale para este navegador.</small></span></label>
         <div id="ext-nueva" hidden>
           <label>Tu clave (se muestra solo esta vez)
             <input id="ext-clave" readonly spellcheck="false">

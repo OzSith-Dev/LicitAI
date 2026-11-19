@@ -108,8 +108,10 @@ export function montarApiExtension(app) {
       if (!l) return err(res, new Error('Esta licitación no está en tu listado de LicitAI.'), 404);
       const conArchivo = l.documentos.filter(d => d.local_path && fs.existsSync(d.local_path)).length;
       if (conArchivo && l.proceso !== 'no_aplica') setProceso(l.id, 'completo', null);
+      if (conArchivo) actualizarLicitacion(l.id, { adjuntos_fallo: null });   // si faltó alguno, la página lo vuelve a anotar
       let presupuesto = null;
-      try { const p = await actualizarPresupuesto(l.id); presupuesto = p?.resultado ? { valor: p.resultado.valor, moneda: p.resultado.moneda, fuente: p.resultado.fuente } : null; } catch { /* el presupuesto se puede recalcular después */ }
+      // En Compra Ágil el presupuesto es el monto disponible que informa la API: los documentos no lo cambian
+      if (l.modalidad !== 'compra_agil') try { const p = await actualizarPresupuesto(l.id); presupuesto = p?.resultado ? { valor: p.resultado.valor, moneda: p.resultado.moneda, fuente: p.resultado.fuente } : null; } catch { /* el presupuesto se puede recalcular después */ }
       // Traspaso al Google Drive personal de quien los bajó, sin hacer esperar a la extensión; si falla, se reintenta cada hora
       const respaldo = driveStatus(req.usuarioExt.id).conectado;
       if (respaldo) respaldarEnDrive({ usuarioId: req.usuarioExt.id, licId: l.id }).catch(e => console.error(`[drive] traspaso de ${l.id}: ${e.message}`));

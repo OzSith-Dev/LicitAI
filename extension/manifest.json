@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "LicitAI para Mercado Público",
-  "version": "0.3.1",
-  "description": "Envía a LicitAI los adjuntos de una licitación de Mercado Público con un clic, desde tu propio navegador.",
+  "version": "0.4.0",
+  "description": "Envía a LicitAI los adjuntos de una licitación o Compra Ágil de Mercado Público, desde tu propio navegador.",
   "icons": {
     "128": "icono-128.png"
   },
@@ -19,6 +19,7 @@
   ],
   "host_permissions": [
     "https://www.mercadopublico.cl/*",
+    "https://buscador.mercadopublico.cl/*",
     "https://licitai.omnisoft.cl/*"
   ],
   "optional_host_permissions": [
@@ -44,6 +45,18 @@
       ],
       "js": [
         "adjuntos.js"
+      ],
+      "css": [
+        "panel.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://buscador.mercadopublico.cl/ficha*"
+      ],
+      "js": [
+        "agil.js"
       ],
       "css": [
         "panel.css"

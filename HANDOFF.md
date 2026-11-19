@@ -241,3 +241,22 @@ Ideas para resolverlo, a evaluar:
 - No es la IP ni la frecuencia. Es la identidad inconsistente: versión fija en el código desde octubre y datos de hardware inventados por el plugin stealth.
 - Cambio: se eliminó el modo sigiloso y el User-Agent se arma con `browser.version()` (`userAgentDe` en `scraper.js`). Las dependencias `playwright-extra` y `puppeteer-extra-plugin-stealth` quedaron en `package.json` sin uso.
 - Sin resolver: por qué pasaba el 04-11. O Google endureció el criterio, o esa identidad quedó marcada tras las 111 descargas; en el segundo caso volverá a bloquearse con volumen. Mantener tramos chicos.
+
+## Adjuntos: la puntuación cae y no se recupera (19-11-2026, problema abierto)
+
+- Serie en el servidor (el bot la anota en el resumen de cada ejecución, campo `verificaciones`):
+  18-11 18:47 → 0,8 · 19:18 → 0,8 (17 archivos) · 19:28 → 0,1 · 19-11 08:02 → 0,2 · 08:33 → 0,3 · 09:03 → 0,2.
+- Las tres primeras caídas fueron con la misma licitación (872-54-LE26) porque la fila no rotaba y su fecha de
+  cierre se borraba al leer una ficha sin fecha; corregido (`adjuntos_intento`, `COALESCE` en `updateFicha`).
+  La de las 09:03 fue con otra licitación: el rechazo no depende de la licitación.
+- Lo que calza: castigo por volumen acumulado. El 18-11 el servidor bajó 28 archivos (unos 40 MB) en una hora;
+  tras 8 archivos se recuperó en 30 minutos, tras 17 más no se había recuperado 13 horas después. El 04-11 bajó
+  111 documentos y el 12-11 seguía bloqueado. No está probado.
+- En el PC de desarrollo, varias visitas seguidas a la ventana de adjuntos dejaron en 0,1 incluso al navegador
+  completo sin ajustes: la puntuación tiene memoria por dirección.
+- Descarga con texto de imagen (`descargarEnZip`): la imagen y la respuesta viajan con el avance del bot remoto
+  (`avanceRemoto` en `runner.js`, `pedirTexto` en `bot-remoto.js`). Formulario real: casilla general `#DWNL_ctl03`,
+  casillas `DWNL_grdId_ctlNN_chk`, imagen `img[src*="Captcha.aspx"]`, texto `DWNL$ctl10`, botón `DWNL$ctl11`
+  (pregunta al superar 10.240 KB y no permite más de 20.480 KB por descarga).
+- Conclusión de producto: un bot central no sostiene el volumen de varios clientes. Vía propuesta: extensión
+  de navegador que baja los adjuntos desde el equipo de cada cliente.

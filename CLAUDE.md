@@ -67,7 +67,7 @@ Idioma del producto, del código (nombres, comentarios, commits) y de la convers
 - Los datos de la API traen nombres, correos y teléfonos de funcionarios: se guardan sin correos ni teléfonos y no
   se usan para contacto comercial.
 
-## Estado y pendientes (al 18-11-2026, commit `fe3134b`)
+## Estado y pendientes (al 19-11-2026, commit `ab59a3c`)
 
 Hecho y en producción:
 
@@ -76,20 +76,27 @@ Hecho y en producción:
 - **Fase 2:** filtros (exclusiones, regiones, tamaño), exportación CSV, avisos por correo vía Microsoft 365
   (`no-responder-licitai@omnisoft.cl`).
 - **Fase 3:** Compra Ágil (calce solo por nombre; sin adjuntos).
-- **Adjuntos:** causa del bloqueo encontrada y corregida; botón «Descargar adjuntos» con texto de imagen.
+- **Adjuntos:** el bot declara la versión real del navegador, anota la puntuación de cada intento, rota entre
+  las pendientes, descansa 20 min tras un rechazo, y existe el botón «Descargar adjuntos» con texto de imagen.
 
-En curso:
+En curso: **por qué cae la puntuación de la verificación de adjuntos** (problema abierto).
 
-- **Medición del ritmo de adjuntos.** OmniSoft quedó con 1 licitación por tramo, cada 30 min, pausas de 8 a 20 s
-  y «todas las que calzan». Datos del 18-11: 0,8 a las 18:48 y 19:18; 0,1 a las 19:28 (6 min después de bajar 17
-  archivos). Falta la serie de la mañana, y luego medir de a uno el perfil persistente y el navegador completo
-  (ambos construidos, apagados por defecto).
-- **Botón «Descargar adjuntos»:** probado contra el simulador y con bot local. Falta la prueba real del usuario
-  en el servidor (bot remoto); el primer intento falló porque la ficha no cargó a tiempo.
+- Serie medida en el servidor: 18-11 18:47 → 0,8; 19:18 → 0,8 (bajó 17 archivos); 19:28 → 0,1;
+  19-11 08:02 → 0,2; 08:33 → 0,3; 09:03 → 0,2 (esta última con otra licitación: no depende de la licitación).
+- Hipótesis que mejor calza: castigo por volumen acumulado (28 archivos, unos 40 MB, en una hora el 18-11), más
+  largo cuanto más volumen. Sin probar. No se sabe si va atado a la IP del servidor o a la identidad del navegador.
+- Prueba en curso: tramo de las 10:03 del 19-11 con el navegador completo (una sola variable). OmniSoft quedó
+  con 1 licitación por tramo, un tramo por hora, pausas de 8 a 20 s, «todas las que calzan», navegador completo.
+- Falta medir el perfil persistente y cuánto dura el castigo.
+- **Botón «Descargar adjuntos»:** probado contra el simulador y con bot local. Sin prueba real en el servidor;
+  mientras la verificación rechace al bot, no llega a mostrar la imagen.
 
 Pendiente de decidir o construir:
 
-- Volver OmniSoft a «solo las ★» o dejar «todas» cuando termine la medición.
+- **Extensión de navegador para que los adjuntos se bajen desde el equipo del cliente** (propuesta del usuario
+  el 19-11): usa su navegador y su conexión, reparte el volumen y sirve para Compra Ágil. Recomendada como vía
+  principal; el bot central quedaría como servicio de base a ritmo lento. No guardar claves de clientes.
+- Volver OmniSoft a «solo las ★» y al navegador reducido cuando termine la medición, si corresponde.
 - **Fase 4:** resumen de las bases con IA (requisitos, criterios, garantías, multas, con cita) y recomendación
   de postular. La IA no se ha probado en serio con una clave real.
 - **Fase 5:** seguimiento comercial (en estudio, postulada, ganada, perdida), notas, responsable.

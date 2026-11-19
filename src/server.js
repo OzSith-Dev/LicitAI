@@ -11,7 +11,7 @@ import {
 import { conOrg, orgId } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
 import { configIA, probarIA, cuotaIA } from './ia.js';
-import { driveStatus, getAuthUrl, handleOAuthCallback, disconnect, eliminarConDrive, purgarPapelera } from './drive.js';
+import { driveStatus, getAuthUrl, handleOAuthCallback, disconnect, eliminarConDrive, purgarPapelera, respaldarEnDrive } from './drive.js';
 import { abrirEnExplorador, precalentarExplorador } from './explorador.js';
 import {
   hayUsuarios, crearUsuario, iniciarSesion, cambiarClave, usuarioDeSesion, ponerCookie, cerrarSesion, exigirSesion, soloAdmin,
@@ -597,6 +597,7 @@ app.get('/oauth2callback', async (req, res) => {
   try {
     if (req.query.error) throw new Error(String(req.query.error));
     await handleOAuthCallback(String(req.query.code));
+    respaldarEnDrive().catch(e => console.error('[drive]', e.message));   // lo que ya estaba descargado, a Drive
     res.redirect('/#config?drive=ok');
   } catch (e) {
     res.redirect('/#config?drive_error=' + encodeURIComponent(e.message));
@@ -644,13 +645,19 @@ db.prepare("UPDATE licitaciones SET proceso = 'pendiente' WHERE proceso = 'proce
 
 scheduleRuns();
 // Al iniciar y cada hora, por empresa: las vencidas pasan a la papelera y la papelera elimina lo que cumplió su
-// plazo, en LicitAI y en Google Drive (aunque nadie abra la app; el servidor no está encendido de noche)
+// plazo, en LicitAI y en Google Drive (aunque nadie abra la app; el servidor no está encendido de noche).
+// Después se respalda en Drive lo que falte.
 const vencidasTodas = async () => {
   for (const o of listOrganizaciones()) {
     try {
       const r = await conOrg(o.id, () => { gestionarVencidas(); return purgarPapelera(); });
       if (r.eliminadas || r.pendientes) console.log(`[papelera] org ${o.id}: ${r.eliminadas} eliminada(s), ${r.carpetasDrive} carpeta(s) de Drive, ${r.pendientes} pendiente(s) por Drive`);
     } catch (e) { console.error('[papelera]', e.message); }
+    // Respaldo en Drive de los adjuntos que aún no están allá (después de la papelera: lo eliminado no se sube)
+    try {
+      const r = await conOrg(o.id, () => respaldarEnDrive());
+      if (r.subidos || r.fallidos) console.log(`[drive] org ${o.id}: ${r.subidos} archivo(s) respaldado(s) de ${r.licitaciones} licitación(es), ${r.fallidos} con falla`);
+    } catch (e) { console.error('[drive]', e.message); }
   }
 };
 vencidasTodas();

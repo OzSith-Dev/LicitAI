@@ -124,13 +124,69 @@ export async function uploadFile(localPath, folderId) {
   return data;
 }
 
+// Una operación de Drive a la vez por empresa: así un respaldo y una eliminación no se cruzan (no queda una carpeta
+// recién creada para una licitación que se acaba de borrar, ni dos carpetas con el mismo nombre).
+const turnos = new Map();
+function enTurno(fn) {
+  const org = orgId();
+  const sigue = (turnos.get(org) || Promise.resolve()).then(() => conOrg(org, fn));
+  const cola = sigue.catch(() => {});
+  turnos.set(org, cola);
+  cola.then(() => { if (turnos.get(org) === cola) turnos.delete(org); });
+  return sigue;
+}
+
+const nombreCarpeta = l => `${l.id} - ${l.nombre || ''}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120);
+
+/**
+ * Respaldo en el Google Drive de la empresa en curso: sube los adjuntos guardados en LicitAI que aún no están allá
+ * (los que baja la extensión, o los de antes de conectar Drive) a la carpeta de su licitación y anota el enlace.
+ * Con `licId`, solo esa licitación. Las de la papelera no se respaldan. Lo que falle queda sin enlace y se reintenta
+ * en la próxima pasada (cada hora). Devuelve { subidos, fallidos, licitaciones }.
+ */
+export function respaldarEnDrive(licId = null) {
+  const r = { subidos: 0, fallidos: 0, licitaciones: 0 };
+  if (!driveEnabled()) return Promise.resolve(r);
+  return enTurno(async () => {
+    if (!driveEnabled()) return r;
+    const O = orgId();
+    const docs = db.prepare(`SELECT d.id, d.licitacion_id, d.nombre, d.local_path, l.nombre AS lic_nombre
+      FROM documentos d JOIN licitaciones l ON l.org_id = d.org_id AND l.id = d.licitacion_id
+      WHERE d.org_id = ? AND d.local_path IS NOT NULL AND d.drive_url IS NULL AND l.papelera_desde IS NULL
+        AND (? IS NULL OR l.id = ?) ORDER BY d.licitacion_id, d.id`).all(O, licId, licId).filter(d => fs.existsSync(d.local_path));
+    const anotar = db.prepare('UPDATE documentos SET drive_id = ?, drive_url = ? WHERE org_id = ? AND id = ?');
+    const carpetaDe = db.prepare('UPDATE licitaciones SET drive_folder_url = ? WHERE org_id = ? AND id = ?');
+    let seguidos = 0;
+    for (const [id, lista] of Map.groupBy(docs, d => d.licitacion_id)) {
+      try {
+        const carpeta = await ensureLicitacionFolder(nombreCarpeta({ id, nombre: lista[0].lic_nombre }));
+        carpetaDe.run(carpeta.webViewLink, O, id);
+        for (const d of lista) {
+          const f = await uploadFile(d.local_path, carpeta.id);
+          anotar.run(f.id, f.webViewLink, O, d.id);
+          r.subidos++; seguidos = 0;
+        }
+        r.licitaciones++;
+      } catch (e) {
+        r.fallidos++;
+        console.error(`[drive] respaldo de ${id}: ${e.message}`);
+        if (++seguidos >= 3) break;   // Drive no está respondiendo: se deja para la próxima pasada
+      }
+    }
+    return r;
+  });
+}
+
 /**
  * Elimina licitaciones de LicitAI junto con su carpeta de Google Drive, para no dejar archivos huérfanos. La carpeta
  * va a la papelera de Drive (Google la borra a los 30 días). Primero Drive y después LicitAI: si Drive falla con una
  * carpeta, esa licitación no se borra; queda en la papelera con la eliminación pendiente y `purgarPapelera` reintenta.
  * Devuelve { eliminadas, carpetasDrive, pendientes, sinDrive } (sinDrive: tenían carpeta pero Drive está desconectado).
  */
-export async function eliminarConDrive(ids) {
+export function eliminarConDrive(ids) {
+  return enTurno(() => eliminarConDriveAhora(ids));
+}
+async function eliminarConDriveAhora(ids) {
   const drive = driveApi();
   const r = { eliminadas: 0, carpetasDrive: 0, pendientes: 0, sinDrive: 0 };
   const listas = [], fallidas = [];

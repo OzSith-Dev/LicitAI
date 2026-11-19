@@ -610,7 +610,7 @@ function docRow(d, fuente, carpetaUrl) {
     <div>
       <div class="doc-name">${esc(d.nombre)}</div>
       ${esFuente ? '<span class="fuente-tag">$ Origen del presupuesto</span>' : ''}
-      <div class="doc-sub">${esc([d.tipo, d.tamano, d.fecha_subida && 'subido ' + d.fecha_subida].filter(Boolean).join(' · '))}</div>
+      <div class="doc-sub">${esc([d.tipo, d.tamano, d.fecha_subida && 'subido ' + d.fecha_subida, d.drive_url && 'respaldado en Drive'].filter(Boolean).join(' · '))}</div>
       ${d.error ? `<div class="doc-err">${esc(d.error)}</div>` : ''}
     </div>
     <div class="doc-links">${links}</div>
@@ -1391,7 +1391,7 @@ async function loadConfig() {
   const st = $('#drive-status');
   st.className = 'drive-status' + (d.conectado ? ' ok' : '');
   st.textContent = d.conectado
-    ? `Conectado${d.email ? ' como ' + d.email : ''}. Los adjuntos se subirán a “${d.ruta}”.`
+    ? `Conectado${d.email ? ' como ' + d.email : ''}. Los adjuntos se respaldan en “${d.ruta}”.`
     : d.configurado ? 'Credenciales guardadas. Falta conectar con tu cuenta de Google.'
       : 'No configurado. Los adjuntos se guardan solo en este equipo (carpeta data/adjuntos).';
   $('#btn-disconnect').hidden = !d.conectado;

@@ -10,6 +10,7 @@ import { db, carpetaAdjuntos, getLicitacion, upsertDocumento, setProceso, getOrg
 import { conOrg } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
 import { APP_NOMBRE } from './marca.js';
+import { driveEnabled, respaldarEnDrive } from './drive.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS extension_claves (
   usuario_id INTEGER PRIMARY KEY,
@@ -97,7 +98,8 @@ export function montarApiExtension(app) {
     } catch (e) { err(res, e); }
   });
 
-  // Terminó de enviar: la licitación queda con sus documentos listos y se recalcula el presupuesto con ellos
+  // Terminó de enviar: la licitación queda con sus documentos listos, se recalcula el presupuesto con ellos y se
+  // respaldan en Google Drive (si la empresa lo tiene conectado)
   r.post('/licitaciones/:id/listo', async (req, res) => {
     try {
       const l = getLicitacion(req.params.id);
@@ -106,7 +108,10 @@ export function montarApiExtension(app) {
       if (conArchivo && l.proceso !== 'no_aplica') setProceso(l.id, 'completo', null);
       let presupuesto = null;
       try { const p = await actualizarPresupuesto(l.id); presupuesto = p?.resultado ? { valor: p.resultado.valor, moneda: p.resultado.moneda, fuente: p.resultado.fuente } : null; } catch { /* el presupuesto se puede recalcular después */ }
-      res.json({ ok: true, documentos: conArchivo, presupuesto });
+      // Respaldo en el Google Drive de la empresa, sin hacer esperar a la extensión; si falla, se reintenta cada hora
+      const respaldo = driveEnabled();
+      if (respaldo) respaldarEnDrive(l.id).catch(e => console.error(`[drive] respaldo de ${l.id}: ${e.message}`));
+      res.json({ ok: true, documentos: conArchivo, presupuesto, respaldoDrive: respaldo });
     } catch (e) { err(res, e); }
   });
 

@@ -44,7 +44,7 @@ $('guardar').addEventListener('click', async () => {
   const anterior = await guardado();
   await chrome.storage.local.set({ url: url.origin, clave });
   mostrar('Probando…');
-  if (await probar()) return pintar(await guardado());
+  if (await probar()) { chrome.runtime.sendMessage({ tipo: 'registrar-puente', origen: url.origin }); return pintar(await guardado()); }
   // La clave nueva no sirvió: se conserva la anterior (si había) y se deja el campo listo para corregir
   if (anterior.clave) await chrome.storage.local.set(anterior); else await chrome.storage.local.remove('clave');
 });

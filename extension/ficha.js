@@ -7,6 +7,16 @@
   const pedir = m => new Promise(ok => chrome.runtime.sendMessage(m, r => ok(r || { ok: false, error: chrome.runtime.lastError?.message })));
   await pedir({ tipo: 'ficha', id });
 
+  // Modo puente (lo pidió LicitAI): esta pestaña trabaja sola. Va a la lista de adjuntos con la misma dirección
+  // que usa el botón «Ver adjuntos» de la ficha; allí la extensión envía los archivos y luego cierra la pestaña.
+  if ((await pedir({ tipo: 'puente?' })).puente) {
+    const destino = ((document.getElementById('imgAdjuntos')?.getAttribute('onclick') || '').match(/open\('([^']+)'/) || [])[1];
+    if (!destino) return pedir({ tipo: 'puente-fin', datos: { error: 'Esta licitación no tiene adjuntos publicados en Mercado Público.' } });
+    await pedir({ tipo: 'puente-avance', datos: { texto: 'Abriendo los adjuntos…' } });
+    location.assign(new URL(destino, location.href).href);
+    return;
+  }
+
   const info = await pedir({ tipo: 'api', ruta: `/licitaciones/${encodeURIComponent(id)}` });
   const adjuntos = document.getElementById('imgAdjuntos');
   const franja = document.createElement('div');

@@ -6,7 +6,10 @@
     const t = s => (document.getElementById(`${p}_${s}`)?.textContent || '').replace(/\s+/g, ' ').trim();
     return { boton, nombre: t('File'), tipo: t('Type'), descripcion: t('Description'), tamano: t('FileLength'), fecha: t('AtcDateTime') };
   }).filter(f => f.nombre);
-  if (!filas.length) return;   // no es la lista de adjuntos (o no hay archivos)
+  const pedir0 = m => new Promise(ok => chrome.runtime.sendMessage(m, r => ok(r || {})));
+  const esPuente = (await pedir0({ tipo: 'puente?' })).puente;   // lo pidió LicitAI: se trabaja sin esperar un clic
+  const finPuente = datos => pedir0({ tipo: 'puente-fin', datos });
+  if (!filas.length) { if (esPuente) finPuente({ error: 'Mercado Público no mostró adjuntos para esta licitación.' }); return; }
 
   const pedir = m => new Promise(ok => chrome.runtime.sendMessage(m, r => ok(r || { ok: false, error: chrome.runtime.lastError?.message || 'Sin respuesta de la extensión' })));
   const dormir = ms => new Promise(r => setTimeout(r, ms));
@@ -22,15 +25,16 @@
   const estado = (texto, clase = '') => { $('.lai-estado').textContent = texto; $('.lai-estado').className = 'lai-estado ' + clase; };
   $('.lai-cab small').textContent = id || '';
 
-  if (!id) return estado('No se pudo saber de qué licitación son estos adjuntos. Ábrelos desde la ficha de la licitación.', 'mal');
+  const salir = (texto, clase) => { estado(texto, clase); if (esPuente) finPuente(clase === 'mal' ? { error: texto } : { enviados: 0, total: filas.length, yaEstaban: true }); };
+  if (!id) return salir('No se pudo saber de qué licitación son estos adjuntos. Ábrelos desde la ficha de la licitación.', 'mal');
   const info = await pedir({ tipo: 'api', ruta: `/licitaciones/${encodeURIComponent(id)}` });
-  if (!info.ok) return estado(info.error, 'mal');
+  if (!info.ok) return salir(info.error, 'mal');
   if (info.url) { $('.lai-abrir').href = info.url; $('.lai-abrir').hidden = false; }
-  if (!info.datos.enListado) return estado('Esta licitación no está en tu listado de LicitAI. Agrégala con una palabra clave y vuelve a abrir esta ventana.', 'mal');
+  if (!info.datos.enListado) return salir('Esta licitación no está en tu listado de LicitAI. Agrégala con una palabra clave y vuelve a abrir esta ventana.', 'mal');
 
   const ya = new Set(info.datos.documentos);
   const faltan = filas.filter(f => !ya.has(f.nombre));
-  if (!faltan.length) return estado(`Los ${filas.length} adjuntos ya están en LicitAI.`, 'bien');
+  if (!faltan.length) return salir(`Los ${filas.length} adjuntos ya están en LicitAI.`, 'bien');
   estado(`${filas.length} adjunto(s) en esta licitación${ya.size ? `; ${filas.length - faltan.length} ya están en LicitAI` : ''}.`);
   const boton = $('.lai-btn');
   boton.textContent = `Enviar ${faltan.length} adjunto(s) a LicitAI`;
@@ -69,7 +73,7 @@
     });
   }
 
-  boton.addEventListener('click', async () => {
+  const enviar = async () => {
     boton.disabled = true;
     const lista = $('.lai-lista');
     lista.hidden = false;
@@ -80,6 +84,7 @@
       const li = lista.children[i];
       li.className = 'en-curso';
       estado(`Enviando ${i + 1} de ${faltan.length}…`);
+      if (esPuente) pedir0({ tipo: 'puente-avance', datos: { texto: `Bajando ${i + 1} de ${faltan.length}: ${fila.nombre}`, hechos: i, total: faltan.length } });
       try {
         const blob = await bajar(fila);
         const r = await subir(fila, blob);
@@ -101,6 +106,11 @@
     boton.hidden = bien === faltan.length;
     boton.disabled = false;
     boton.textContent = 'Reintentar los que faltan';
-    if (bien !== faltan.length) faltan.splice(0, faltan.length, ...faltan.filter((f, i) => lista.children[i].className === 'mal'));
-  });
+    const total = faltan.length;
+    const fallas = faltan.filter((f, i) => lista.children[i].className === 'mal').map((f, i) => f.nombre);
+    if (bien !== total) faltan.splice(0, faltan.length, ...faltan.filter((f, i) => lista.children[i].className === 'mal'));
+    if (esPuente) finPuente({ enviados: bien, total, fallas, presupuesto: p || null });
+  };
+  boton.addEventListener('click', enviar);
+  if (esPuente) enviar();
 })();

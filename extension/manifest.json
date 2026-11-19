@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LicitAI para Mercado Público",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Envía a LicitAI los adjuntos de una licitación de Mercado Público con un clic, desde tu propio navegador.",
   "icons": {
     "128": "icono-128.png"
@@ -14,10 +14,12 @@
     "service_worker": "fondo.js"
   },
   "permissions": [
-    "storage"
+    "storage",
+    "scripting"
   ],
   "host_permissions": [
-    "https://www.mercadopublico.cl/*"
+    "https://www.mercadopublico.cl/*",
+    "https://licitai.omnisoft.cl/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -47,6 +49,15 @@
         "panel.css"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://licitai.omnisoft.cl/*"
+      ],
+      "js": [
+        "puente.js"
+      ],
+      "run_at": "document_start"
     }
   ]
 }

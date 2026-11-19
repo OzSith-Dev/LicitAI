@@ -912,8 +912,41 @@ pintarTema();
 /* ---------- Descarga de adjuntos con el texto de la imagen ---------- */
 // El bot abre "Descargar seleccionados" en Mercado Público; ese botón exige escribir el texto de una imagen.
 // Aquí se muestra la imagen y lo que el usuario escribe vuelve al bot, que baja todos los archivos juntos.
-const adj = { id: null, t: null, n: 0 };
+const adj = { id: null, t: null, n: 0, modo: 'bot' };
+// Con la extensión de LicitAI instalada en este navegador, los adjuntos los baja ella: abre Mercado Público en
+// una pestaña en segundo plano, con la sesión del usuario, y los envía a LicitAI. Sin extensión, lo hace el bot.
+const ext = { lista: false, version: null };
+window.addEventListener('message', e => {
+  if (e.source !== window || e.origin !== location.origin || !e.data?.licitaiExt) return;
+  const m = e.data;
+  if (m.tipo === 'lista') { ext.lista = true; ext.version = m.version; }
+  else if (m.tipo === 'avance' && m.id === adj.id && adj.modo === 'ext') $('#adj-estado').textContent = m.texto;
+  else if (m.tipo === 'fin' && m.id === adj.id && adj.modo === 'ext') {
+    $('#dlg-adjuntos').close();
+    const todos = m.enviados && m.enviados === m.total;
+    flash(m.error ? m.error
+      : m.yaEstaban ? 'Los adjuntos de esa licitación ya estaban en LicitAI.'
+        : todos ? `${m.enviados} adjunto(s) descargados con tu navegador.`
+          : `${m.enviados || 0} de ${m.total} adjuntos descargados. Faltaron: ${(m.fallas || []).join(', ')}.`, Boolean(m.error) || (!todos && !m.yaEstaban));
+    adj.id = null;
+    loadLicitaciones({ forzar: true });
+  }
+});
+window.postMessage({ licitaiApp: true, tipo: 'hola' }, location.origin);
+
+function bajarConExtension(lic) {
+  adj.id = lic.id; adj.modo = 'ext';
+  clearInterval(adj.t);
+  $('#adj-lic').innerHTML = `<b>${esc(lic.id)}</b> · ${esc(lic.nombre)}`;
+  $('#adj-estado').textContent = 'Pidiendo los adjuntos a la extensión…';
+  for (const id of ['#adj-captcha', '#adj-otra', '#adj-enviar']) $(id).hidden = true;
+  $('#dlg-adjuntos').showModal();
+  window.postMessage({ licitaiApp: true, tipo: 'bajar', id: lic.id, url: (lic.url_ficha || '').replace(/^http:\/\/www\.mercadopublico/, 'https://www.mercadopublico') }, location.origin);
+}
+
 async function bajarAdjuntos(lic) {
+  if (ext.lista && lic.url_ficha) return bajarConExtension(lic);
+  adj.modo = 'bot';
   try {
     await api(`/api/licitaciones/${encodeURIComponent(lic.id)}/adjuntos`, { method: 'POST' });
   } catch (e) { return flash(e.message, true); }
@@ -969,6 +1002,7 @@ $('#adj-otra').addEventListener('click', async () => {
 $('#adj-cancelar').addEventListener('click', async () => {
   clearInterval(adj.t);
   $('#dlg-adjuntos').close();
+  if (adj.modo === 'ext') { window.postMessage({ licitaiApp: true, tipo: 'cancelar', id: adj.id }, location.origin); adj.id = null; return; }
   await api('/api/run/stop', { method: 'POST' }).catch(() => {});
 });
 $('#dlg-adjuntos').addEventListener('cancel', e => { e.preventDefault(); $('#adj-cancelar').click(); });   // tecla Esc

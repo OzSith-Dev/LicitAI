@@ -1465,4 +1465,22 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 .lnk-ext:hover { color: var(--teal); }
 .lote-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; padding: 7px 12px; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface); font-size: .82rem; color: var(--muted); }
 .lote-bar .btn-bajar { margin: 0; padding: 4px 12px; font-size: .78rem; }
-#dlg-adjuntos .adj-lote { font-weight: 700; color: var(--teal); margin: 0 0 4px; }
+.lote-bar.activa { border-style: solid; border-color: color-mix(in srgb, var(--teal) 45%, transparent); color: var(--text); }
+.lote-bar #lote-texto { flex: 1 1 260px; }
+.lote-bar .prog { width: 120px; flex: none; }
+.lote-bar .prog i { background: var(--teal); transition: width .4s; }
+/* Descarga en curso dentro de la fila: aro de avance con el cuadrado de detener, como las descargas del teléfono */
+.obt { display: inline-flex; align-items: center; gap: 6px; text-align: left; max-width: 100%; }
+.obt-txt { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.obt-txt b { font-size: .72rem; color: var(--teal); line-height: 1.15; }
+.obt-txt small { font-size: .68rem; overflow: hidden; text-overflow: ellipsis; color: var(--muted); white-space: nowrap; }
+.obt.espera .obt-txt b { color: var(--muted); }
+.obt-aro { position: relative; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.obt-aro::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--teal) calc(var(--p, 0) * 1%), var(--border) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); }
+.obt-aro::after { content: ''; position: absolute; inset: 8.5px; border-radius: 2px; background: var(--teal); }
+.obt.abriendo .obt-aro::before { background: conic-gradient(var(--teal) 25%, var(--border) 0); animation: obt-giro 1s linear infinite; }
+.obt.espera .obt-aro::before { background: var(--border); }
+.obt.espera .obt-aro::after { background: var(--muted); }
+.obt-aro:hover::after { background: var(--danger); }
+@keyframes obt-giro { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .obt.abriendo .obt-aro::before { animation: none; } }

@@ -101,10 +101,12 @@ Pendiente de decidir o construir:
   fila); **probada por el usuario contra Mercado Público real el 19-11 (12:46)**: el botón «Descargar adjuntos» de LicitAI bajó
   por el puente los 4 archivos de 3382-11-LE26 (una licitación, una vez; el lote aún no se prueba contra el sitio). Desde la versión 0.3 hace de puente: el botón
   «Descargar adjuntos» de LicitAI (`puente.js` ↔ `fondo.js`) abre la ficha en una pestaña sin foco, baja y
-  envía los archivos y la cierra; probado de punta a punta contra el simulador. Sobre ese puente hay **descarga en lote**
-  (barra «Descargar adjuntos de las N» sobre el listado, `lote` en `public/app.js`): hasta 10 licitaciones por lote, de a
-  una, pausa de 6 a 12 s, se detiene ante un rechazo (403); al abrir cada una queda el total exacto de documentos
-  (`adjuntos_total`). Probada solo contra el simulador. Pendiente: agregar la licitación al listado
+  envía los archivos y la cierra; probado de punta a punta contra el simulador. Sobre ese puente hay una **cola de descargas en segundo plano**
+  (`cola` en `public/app.js`): «Descargar adjuntos» de una fila o la barra «Descargar adjuntos de las N» anotan las
+  licitaciones en la cola, sin diálogo; cada fila muestra «En cola» u «Obteniendo adjuntos…» con un aro de avance que
+  también la detiene. Hasta 10 por tanda, de a una, pausa de 6 a 12 s, se vacía ante un rechazo (403). La cola vive en la
+  pestaña (se pierde al recargar). El usuario bajó una tanda de 10 (42 archivos) contra el sitio real el 19-11 con la
+  versión anterior (con diálogo); la versión en segundo plano está probada solo contra el simulador. Pendiente: agregar la licitación al listado
   si no está, Compra Ágil, empaquetar o publicar en la tienda, clave visible para usuarios no administradores.
   No guardar claves de Mercado Público de los clientes.
 - Volver OmniSoft a «solo las ★» y al navegador reducido cuando termine la medición, si corresponde.

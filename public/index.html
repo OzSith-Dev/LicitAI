@@ -53,6 +53,7 @@
         <div class="usr-menu" id="usr-menu" role="menu" hidden>
           <div class="usr-info"><span class="usr-avatar grande" id="usr-avatar2">·</span><div><b id="usr-nombre"></b><small id="usr-usuario"></small><span class="usr-rol" id="usr-rol"></span><small class="usr-org" id="usr-org"></small></div></div>
           <a href="#config" data-tab="config" role="menuitem" class="usr-item solo-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M4.3 15.7l1.6-1.6M14.1 5.9l1.6-1.6"/></svg>Configuración</a>
+          <a href="#config?midrive" role="menuitem" class="usr-item"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 3h5l5.5 9.5-2.5 4.5h-11L2 12.5 7.5 3ZM7.5 3 13 12.5M12.5 3 7 12.5M2 12.5h16"/></svg>Mi Google Drive</a>
           <a href="#config?usuarios" role="menuitem" class="usr-item solo-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="7" r="3"/><path d="M2.5 16.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5M13.5 4.2a3 3 0 0 1 0 5.6M15.5 12.4c1.2.7 1.9 2 2 4.1"/></svg>Usuarios</a>
           <a href="#empresas" data-tab="empresas" role="menuitem" class="usr-item solo-propietario solo-multiempresa"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V5.5L9 3v14M9 17V8l8 2.5V17M2 17h16M5.5 7.5h1M5.5 10.5h1M5.5 13.5h1M12 12h2M12 14.5h2"/></svg>Empresas clientes</a>
           <button type="button" role="menuitem" class="usr-item" id="usr-clave"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8.5" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>Cambiar contraseña</button>
@@ -293,11 +294,12 @@
       <div class="panel">
         <h2>Papelera y borrado</h2>
         <p class="hint">Cuando una licitación pasa su fecha de cierre, sale del listado y queda en la <a href="#papelera">Papelera</a>; ahí también llegan las que quitas a mano. Desde la papelera puedes restaurarlas o eliminarlas de inmediato.</p>
-        <p class="hint"><b>La papelera se vacía sola: cada licitación se elimina a los 30 días de haber llegado.</b> Las marcadas con ★ no se eliminan solas. Eliminar borra la licitación, sus adjuntos guardados en LicitAI y su carpeta de Google Drive (queda en la papelera de Drive, que Google vacía a los 30 días), para no dejar archivos sueltos ocupando espacio.</p>
+        <p class="hint"><b>La papelera se vacía sola: cada licitación se elimina a los 30 días de haber llegado.</b> Las marcadas con ★ no se eliminan solas. Eliminar borra la licitación, sus adjuntos guardados en LicitAI y su carpeta en el Google Drive de cada usuario que la tenga (queda en la papelera de ese Drive, que Google vacía a los 30 días), para no dejar archivos sueltos ocupando espacio.</p>
       </div>
 
-      <div class="panel">
-        <h2>Google Drive</h2>
+      <div class="panel" id="panel-drive">
+        <h2>Mi Google Drive</h2>
+        <p class="hint">Conecta tu Google Drive personal y LicitAI dejará ahí una copia de los adjuntos que <b>tú</b> bajes con la extensión, en una carpeta por licitación. Cada usuario conecta el suyo. LicitAI solo puede ver y tocar lo que ella misma creó en tu Drive.</p>
         <div id="drive-status" class="drive-status"></div>
 
         <details class="howto solo-propietario">
@@ -322,7 +324,7 @@
         </div>
         <label>Ruta de la carpeta en Drive
           <input id="c-ruta" placeholder="MercadoPublico/Licitaciones">
-          <span class="hint">Se crea si no existe. Dentro va una subcarpeta por licitación: <code>ID - Nombre</code>, con una copia de respaldo de los adjuntos que bajas con la extensión (o con el bot). Si una subida falla, se reintenta sola cada hora.</span>
+          <span class="hint">Se crea si no existe. Dentro va una subcarpeta por licitación: <code>ID - Nombre</code>. Si una subida falla, se reintenta sola cada hora. Al eliminar una licitación, su carpeta pasa a la papelera de tu Drive.</span>
         </label>
         <div class="actions">
           <button class="btn" id="btn-save-drive" type="button">Guardar</button>
@@ -366,7 +368,7 @@
         <pre class="livelog panel-log" id="api-log" hidden></pre>
       </div>
 
-      <div class="panel">
+      <div class="panel solo-admin">
         <h2>Presupuesto disponible</h2>
         <p class="hint">El monto que vale es el de los <b>documentos</b> de la licitación. El bot lo busca en este orden: <b>1)</b> el texto de los adjuntos descargados (PDF, Word y ZIP), puntuando cada monto según las frases que lo rodean y el diccionario; <b>2)</b> si no es concluyente, una IA (Claude o Gemini) revisa los documentos; <b>3)</b> solo si ninguno lo encuentra, se usa el monto de la ficha de Mercado Público, marcado como <b>Poco Confiable</b>. Grados: <b>Muy Confiable</b>, <b>Confiable</b> y <b>Poco Confiable</b>. Siempre puedes corregir el valor a mano desde el detalle de cada licitación.</p>
         <div id="ia-status" class="drive-status"></div>

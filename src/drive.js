@@ -1,12 +1,17 @@
+// Google Drive personal de cada usuario. Cada usuario conecta su propia cuenta de Google y recibe ahí una copia de los
+// adjuntos que él mismo baja con la extensión. La app de Google (Client ID y Client Secret) es una sola, del servicio.
+// Permiso drive.file: LicitAI solo ve y toca los archivos y carpetas que ella misma creó en ese Drive.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { google } from 'googleapis';
-import { db, getSettings, setSetting, eliminarLicitaciones, papeleraPorEliminar, marcarEliminacionPendiente } from './db.js';
-import { conOrg, orgId, orgIdOpcional } from './contexto.js';
+import { db, getSettings, eliminarLicitaciones, papeleraPorEliminar, marcarEliminacionPendiente } from './db.js';
+import { conOrg, orgId } from './contexto.js';
+import './auth.js';   // la tabla de usuarios debe existir antes del traspaso de más abajo
 
-// drive.file: la app solo ve/crea los archivos y carpetas que ella misma crea.
 const SCOPES = ['https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/userinfo.email'];
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
+const RUTA = 'MercadoPublico/Licitaciones';
 const MIME = {
   '.pdf': 'application/pdf', '.zip': 'application/zip', '.rar': 'application/vnd.rar',
   '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -14,73 +19,135 @@ const MIME = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain',
 };
 
-function oauthClient(s = getSettings()) {
+// --- De la conexión única por empresa (versiones anteriores) a la del usuario que la hizo ---
+// Pasa al usuario cuyo correo coincide con la cuenta de Google conectada o, si ninguno, al primer administrador.
+// Lo ya subido (carpetas y archivos) queda anotado como suyo, para que eliminar una licitación lo siga quitando.
+{
+  const viejas = db.prepare("SELECT org_id, value FROM org_settings WHERE key = 'driveTokens' AND value <> ''").all();
+  for (const { org_id: O, value: tokens } of viejas) {
+    const aj = k => db.prepare('SELECT value FROM org_settings WHERE org_id = ? AND key = ?').get(O, k)?.value || '';
+    const email = aj('driveEmail');
+    const u = db.prepare('SELECT id FROM usuarios WHERE org_id = ? AND activo = 1 AND lower(email) = lower(?) LIMIT 1').get(O, email)
+      || db.prepare("SELECT id FROM usuarios WHERE org_id = ? AND activo = 1 ORDER BY (rol = 'admin') DESC, id LIMIT 1").get(O);
+    if (!u) continue;
+    db.prepare('INSERT OR IGNORE INTO drive_usuarios (usuario_id, org_id, tokens, email, ruta) VALUES (?, ?, ?, ?, ?)').run(u.id, O, tokens, email, aj('driveRuta') || RUTA);
+    db.prepare(`INSERT OR IGNORE INTO drive_archivos (org_id, usuario_id, licitacion_id, nombre, drive_id, url)
+      SELECT org_id, ?, licitacion_id, nombre, drive_id, drive_url FROM documentos WHERE org_id = ? AND drive_url IS NOT NULL`).run(u.id, O);
+    for (const l of db.prepare('SELECT id, drive_folder_url FROM licitaciones WHERE org_id = ? AND drive_folder_url IS NOT NULL').all(O)) {
+      const carpeta = String(l.drive_folder_url).match(/\/folders\/([\w-]+)/)?.[1];
+      if (carpeta) db.prepare('INSERT OR IGNORE INTO drive_carpetas (org_id, usuario_id, licitacion_id, carpeta_id, url) VALUES (?, ?, ?, ?, ?)').run(O, u.id, l.id, carpeta, l.drive_folder_url);
+    }
+    db.prepare('UPDATE documentos SET drive_id = NULL, drive_url = NULL WHERE org_id = ?').run(O);
+    db.prepare('UPDATE licitaciones SET drive_folder_url = NULL WHERE org_id = ?').run(O);
+    console.log(`[drive] org ${O}: la conexión de Google Drive de la empresa pasó al usuario ${u.id}`);
+  }
+  db.exec("DELETE FROM org_settings WHERE key IN ('driveTokens', 'driveEmail', 'driveRuta')");
+  // Lo descargado antes de anotar quién lo bajó (una sola vez): si la empresa tiene un solo usuario, fue él
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'driveBajadoPor'").get()) db.exec(`INSERT INTO settings (key, value) VALUES ('driveBajadoPor', '1');
+    UPDATE documentos SET bajado_por = (SELECT MIN(u.id) FROM usuarios u WHERE u.org_id = documentos.org_id AND u.activo = 1)
+    WHERE bajado_por IS NULL AND local_path IS NOT NULL
+      AND (SELECT COUNT(*) FROM usuarios u WHERE u.org_id = documentos.org_id AND u.activo = 1) = 1`);
+}
+
+const fila = usuarioId => db.prepare('SELECT * FROM drive_usuarios WHERE usuario_id = ? AND org_id = ?').get(usuarioId, orgId()) || null;
+const conectado = usuarioId => Boolean(fila(usuarioId)?.tokens);
+
+function oauthClient(usuarioId = null) {
+  const s = getSettings();
   if (!s.driveClientId || !s.driveClientSecret) return null;
   const client = new google.auth.OAuth2(s.driveClientId, s.driveClientSecret, s.driveRedirectUri);
-  if (s.driveTokens) client.setCredentials(JSON.parse(s.driveTokens));
-  // Persistimos los tokens renovados para no perder el refresh_token (en la empresa dueña de la conexión).
-  const org = orgIdOpcional();
-  client.on('tokens', tokens => {
-    if (!org) return;
-    conOrg(org, () => {
-      const prev = getSettings().driveTokens;
-      const merged = { ...(prev ? JSON.parse(prev) : {}), ...tokens };
-      setSetting('driveTokens', JSON.stringify(merged));
+  const f = usuarioId && fila(usuarioId);
+  if (f?.tokens) {
+    client.setCredentials(JSON.parse(f.tokens));
+    // Se guardan los tokens renovados para no perder el refresh_token
+    client.on('tokens', tokens => {
+      const prev = db.prepare('SELECT tokens FROM drive_usuarios WHERE usuario_id = ?').get(usuarioId)?.tokens;
+      if (prev) db.prepare('UPDATE drive_usuarios SET tokens = ? WHERE usuario_id = ?').run(JSON.stringify({ ...JSON.parse(prev), ...tokens }), usuarioId);
     });
-  });
+  }
   return client;
 }
 
-export function driveStatus() {
-  const s = getSettings();
-  return {
-    configurado: Boolean(s.driveClientId && s.driveClientSecret),
-    conectado: Boolean(s.driveTokens),
-    email: s.driveEmail || null,
-    ruta: s.driveRuta,
-    redirectUri: s.driveRedirectUri,
-  };
+/** Estado del Drive de un usuario: { configurado (la app de Google del servicio), conectado, email, ruta }. */
+export function driveStatus(usuarioId) {
+  const s = getSettings(), f = fila(usuarioId);
+  return { configurado: Boolean(s.driveClientId && s.driveClientSecret), conectado: Boolean(f?.tokens), email: f?.email || null, ruta: f?.ruta || RUTA };
 }
 
-export function getAuthUrl() {
+/** Carpeta del Drive del usuario donde van sus licitaciones (se crea si no existe). */
+export function setRutaDrive(usuarioId, ruta) {
+  const r = String(ruta || '').split('/').map(p => p.trim()).filter(Boolean).join('/').slice(0, 200) || RUTA;
+  db.prepare('INSERT INTO drive_usuarios (usuario_id, org_id, ruta) VALUES (?, ?, ?) ON CONFLICT(usuario_id) DO UPDATE SET ruta = excluded.ruta').run(usuarioId, orgId(), r);
+  folderCache.clear();
+}
+
+// Cada autorización lleva un `state` de un solo uso atado al usuario que la pidió: la respuesta de Google solo vale
+// para esa misma sesión (nadie puede hacer que otro usuario conecte un Drive ajeno).
+const estados = new Map();
+export function getAuthUrl(usuarioId) {
   const client = oauthClient();
-  if (!client) throw new Error('Configura primero Client ID y Client Secret de Google.');
-  return client.generateAuthUrl({ access_type: 'offline', prompt: 'consent', scope: SCOPES });
+  if (!client) throw new Error('Google Drive aún no está habilitado en el servicio (falta el Client ID y el Client Secret).');
+  const state = crypto.randomBytes(18).toString('hex');
+  for (const [k, v] of estados) if (v.vence < Date.now()) estados.delete(k);
+  estados.set(state, { usuarioId, vence: Date.now() + 15 * 60 * 1000 });
+  return client.generateAuthUrl({ access_type: 'offline', prompt: 'consent', scope: SCOPES, state });
 }
 
-export async function handleOAuthCallback(code) {
+export async function handleOAuthCallback(code, state, usuarioId) {
+  const e = estados.get(String(state));
+  estados.delete(String(state));
+  if (!e || e.vence < Date.now() || e.usuarioId !== usuarioId) throw new Error('La autorización venció o no corresponde a tu sesión. Presiona «Conectar con Google» otra vez.');
   const client = oauthClient();
   const { tokens } = await client.getToken(code);
   client.setCredentials(tokens);
-  setSetting('driveTokens', JSON.stringify(tokens));
-  try {
-    const { data } = await google.oauth2({ version: 'v2', auth: client }).userinfo.get();
-    setSetting('driveEmail', data.email || '');
-  } catch { /* el email es solo informativo */ }
+  let email = '';
+  try { email = (await google.oauth2({ version: 'v2', auth: client }).userinfo.get()).data.email || ''; } catch { /* el correo es solo informativo */ }
+  const O = orgId(), prev = fila(usuarioId);
+  // Otra cuenta de Google: lo anotado apuntaba al Drive anterior; se olvida para volver a respaldar en el nuevo
+  if (prev?.email && email && prev.email.toLowerCase() !== email.toLowerCase()) olvidarCopias(usuarioId);
+  db.prepare(`INSERT INTO drive_usuarios (usuario_id, org_id, tokens, email, ruta) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(usuario_id) DO UPDATE SET tokens = excluded.tokens, email = excluded.email, conectado = datetime('now','localtime')`)
+    .run(usuarioId, O, JSON.stringify(tokens), email, prev?.ruta || RUTA);
   folderCache.clear();
 }
 
-export function disconnect() {
-  setSetting('driveTokens', '');
-  setSetting('driveEmail', '');
+const olvidarCopias = usuarioId => {
+  db.prepare('DELETE FROM drive_carpetas WHERE usuario_id = ?').run(usuarioId);
+  db.prepare('DELETE FROM drive_archivos WHERE usuario_id = ?').run(usuarioId);
+};
+
+/** Desconecta el Drive del usuario. Lo que ya está en su Drive se queda ahí y sigue anotado (por si vuelve a conectar). */
+export function disconnect(usuarioId) {
+  db.prepare("UPDATE drive_usuarios SET tokens = '', email = '' WHERE usuario_id = ? AND org_id = ?").run(usuarioId, orgId());
   folderCache.clear();
 }
 
-function driveApi() {
-  const s = getSettings();
-  if (!s.driveTokens) return null;
-  return google.drive({ version: 'v3', auth: oauthClient(s) });
+/** Al eliminar un usuario: se olvida su conexión. Sus archivos quedan en su Drive personal, que es suyo. */
+export function olvidarDriveDeUsuario(usuarioId) {
+  db.prepare('DELETE FROM drive_usuarios WHERE usuario_id = ?').run(usuarioId);
+  olvidarCopias(usuarioId);
 }
 
-export function driveEnabled() {
-  return Boolean(getSettings().driveTokens);
+function driveApi(usuarioId) {
+  if (!conectado(usuarioId)) return null;
+  const auth = oauthClient(usuarioId);
+  return auth && google.drive({ version: 'v3', auth });
+}
+
+/** Enlaces del Drive de un usuario para el listado: { carpetas: Map(licitación → url), archivos: Map('licitación|nombre' → url) }. */
+export function enlacesDrive(usuarioId) {
+  const O = orgId();
+  return {
+    carpetas: new Map(db.prepare('SELECT licitacion_id, url FROM drive_carpetas WHERE org_id = ? AND usuario_id = ?').all(O, usuarioId).map(c => [c.licitacion_id, c.url])),
+    archivos: new Map(db.prepare('SELECT licitacion_id, nombre, url FROM drive_archivos WHERE org_id = ? AND usuario_id = ?').all(O, usuarioId).map(a => [`${a.licitacion_id}|${a.nombre}`, a.url])),
+  };
 }
 
 const folderCache = new Map();
 const q = str => str.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
-async function ensureFolder(drive, name, parentId) {
-  const key = `${orgIdOpcional()}:${parentId || 'root'}/${name}`;   // cada empresa tiene su propio Drive
+async function ensureFolder(drive, usuarioId, name, parentId) {
+  const key = `${usuarioId}:${parentId || 'root'}/${name}`;   // cada usuario tiene su propio Drive
   if (folderCache.has(key)) return folderCache.get(key);
   const { data } = await drive.files.list({
     q: `name = '${q(name)}' and mimeType = '${FOLDER_MIME}' and '${parentId || 'root'}' in parents and trashed = false`,
@@ -97,19 +164,15 @@ async function ensureFolder(drive, name, parentId) {
   return folder;
 }
 
-/** Crea (si no existe) RutaConfigurada/<subcarpeta> y devuelve { id, webViewLink }. */
-export async function ensureLicitacionFolder(subcarpeta) {
-  const drive = driveApi();
-  if (!drive) return null;
-  const parts = getSettings().driveRuta.split('/').map(p => p.trim()).filter(Boolean);
+/** Crea (si no existe) RutaDelUsuario/<subcarpeta> en su Drive y devuelve { id, webViewLink }. */
+async function carpetaDeLicitacion(drive, usuarioId, subcarpeta) {
   let parent = null;
-  for (const part of parts) parent = await ensureFolder(drive, part, parent?.id);
-  return ensureFolder(drive, subcarpeta, parent?.id);
+  for (const part of (fila(usuarioId)?.ruta || RUTA).split('/').filter(Boolean)) parent = await ensureFolder(drive, usuarioId, part, parent?.id);
+  return ensureFolder(drive, usuarioId, subcarpeta, parent?.id);
 }
 
 /** Sube un archivo a la carpeta; si ya existe uno con el mismo nombre lo reutiliza. */
-export async function uploadFile(localPath, folderId) {
-  const drive = driveApi();
+async function uploadFile(drive, localPath, folderId) {
   const name = path.basename(localPath);
   const { data: existing } = await drive.files.list({
     q: `name = '${q(name)}' and '${folderId}' in parents and trashed = false`,
@@ -139,37 +202,44 @@ function enTurno(fn) {
 const nombreCarpeta = l => `${l.id} - ${l.nombre || ''}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120);
 
 /**
- * Respaldo en el Google Drive de la empresa en curso: sube los adjuntos guardados en LicitAI que aún no están allá
- * (los que baja la extensión, o los de antes de conectar Drive) a la carpeta de su licitación y anota el enlace.
- * Con `licId`, solo esa licitación. Las de la papelera no se respaldan. Lo que falle queda sin enlace y se reintenta
- * en la próxima pasada (cada hora). Devuelve { subidos, fallidos, licitaciones }.
+ * Traspaso al Drive personal: cada adjunto que un usuario bajó con la extensión (`documentos.bajado_por`) y que aún
+ * no está en su Drive se sube a la carpeta de su licitación, y se anota el enlace. Sin argumentos, todos los usuarios
+ * conectados de la empresa en curso; con `usuarioId` y/o `licId`, solo eso. Las licitaciones de la papelera no se
+ * suben. Lo que falle queda sin anotar y se reintenta en la próxima pasada (al iniciar, cada hora y al conectar).
+ * Devuelve { subidos, fallidos, licitaciones }.
  */
-export function respaldarEnDrive(licId = null) {
-  const r = { subidos: 0, fallidos: 0, licitaciones: 0 };
-  if (!driveEnabled()) return Promise.resolve(r);
+export function respaldarEnDrive({ usuarioId = null, licId = null } = {}) {
   return enTurno(async () => {
-    if (!driveEnabled()) return r;
+    const r = { subidos: 0, fallidos: 0, licitaciones: 0 };
     const O = orgId();
-    const docs = db.prepare(`SELECT d.id, d.licitacion_id, d.nombre, d.local_path, l.nombre AS lic_nombre
-      FROM documentos d JOIN licitaciones l ON l.org_id = d.org_id AND l.id = d.licitacion_id
-      WHERE d.org_id = ? AND d.local_path IS NOT NULL AND d.drive_url IS NULL AND l.papelera_desde IS NULL
-        AND (? IS NULL OR l.id = ?) ORDER BY d.licitacion_id, d.id`).all(O, licId, licId).filter(d => fs.existsSync(d.local_path));
-    const anotar = db.prepare('UPDATE documentos SET drive_id = ?, drive_url = ? WHERE org_id = ? AND id = ?');
-    const carpetaDe = db.prepare('UPDATE licitaciones SET drive_folder_url = ? WHERE org_id = ? AND id = ?');
+    const docs = db.prepare(`SELECT d.licitacion_id, d.nombre, d.local_path, d.bajado_por AS usuario, l.nombre AS lic_nombre
+      FROM documentos d
+      JOIN licitaciones l ON l.org_id = d.org_id AND l.id = d.licitacion_id
+      JOIN drive_usuarios du ON du.usuario_id = d.bajado_por AND du.org_id = d.org_id AND du.tokens <> ''
+      JOIN usuarios u ON u.id = du.usuario_id AND u.activo = 1
+      WHERE d.org_id = ? AND d.local_path IS NOT NULL AND l.papelera_desde IS NULL
+        AND (? IS NULL OR d.bajado_por = ?) AND (? IS NULL OR l.id = ?)
+        AND NOT EXISTS (SELECT 1 FROM drive_archivos a WHERE a.org_id = d.org_id AND a.usuario_id = d.bajado_por AND a.licitacion_id = d.licitacion_id AND a.nombre = d.nombre)
+      ORDER BY d.bajado_por, d.licitacion_id, d.id`).all(O, usuarioId, usuarioId, licId, licId).filter(d => fs.existsSync(d.local_path));
+    const anotar = db.prepare('INSERT OR REPLACE INTO drive_archivos (org_id, usuario_id, licitacion_id, nombre, drive_id, url) VALUES (?, ?, ?, ?, ?, ?)');
+    const anotarCarpeta = db.prepare('INSERT OR REPLACE INTO drive_carpetas (org_id, usuario_id, licitacion_id, carpeta_id, url) VALUES (?, ?, ?, ?, ?)');
     let seguidos = 0;
-    for (const [id, lista] of Map.groupBy(docs, d => d.licitacion_id)) {
+    for (const [, lista] of Map.groupBy(docs, d => `${d.usuario}|${d.licitacion_id}`)) {
+      const { usuario, licitacion_id: id, lic_nombre } = lista[0];
       try {
-        const carpeta = await ensureLicitacionFolder(nombreCarpeta({ id, nombre: lista[0].lic_nombre }));
-        carpetaDe.run(carpeta.webViewLink, O, id);
+        const drive = driveApi(usuario);
+        if (!drive) continue;
+        const carpeta = await carpetaDeLicitacion(drive, usuario, nombreCarpeta({ id, nombre: lic_nombre }));
+        anotarCarpeta.run(O, usuario, id, carpeta.id, carpeta.webViewLink);
         for (const d of lista) {
-          const f = await uploadFile(d.local_path, carpeta.id);
-          anotar.run(f.id, f.webViewLink, O, d.id);
+          const f = await uploadFile(drive, d.local_path, carpeta.id);
+          anotar.run(O, usuario, id, d.nombre, f.id, f.webViewLink);
           r.subidos++; seguidos = 0;
         }
         r.licitaciones++;
       } catch (e) {
         r.fallidos++;
-        console.error(`[drive] respaldo de ${id}: ${e.message}`);
+        console.error(`[drive] traspaso de ${id} al Drive del usuario ${usuario}: ${e.message}`);
         if (++seguidos >= 3) break;   // Drive no está respondiendo: se deja para la próxima pasada
       }
     }
@@ -178,36 +248,48 @@ export function respaldarEnDrive(licId = null) {
 }
 
 /**
- * Elimina licitaciones de LicitAI junto con su carpeta de Google Drive, para no dejar archivos huérfanos. La carpeta
- * va a la papelera de Drive (Google la borra a los 30 días). Primero Drive y después LicitAI: si Drive falla con una
- * carpeta, esa licitación no se borra; queda en la papelera con la eliminación pendiente y `purgarPapelera` reintenta.
- * Devuelve { eliminadas, carpetasDrive, pendientes, sinDrive } (sinDrive: tenían carpeta pero Drive está desconectado).
+ * Elimina licitaciones de LicitAI junto con sus carpetas en el Drive de cada usuario que las tenga, para no dejar
+ * archivos huérfanos. La carpeta va a la papelera de ese Drive (Google la borra a los 30 días). Primero Drive y después
+ * LicitAI: si Drive falla con una carpeta, esa licitación no se borra; queda en la papelera con la eliminación pendiente
+ * y `purgarPapelera` reintenta. Devuelve { eliminadas, carpetasDrive, pendientes, sinDrive } (sinDrive: licitaciones
+ * con una carpeta en el Drive de alguien que ya lo desconectó; esa carpeta no se puede quitar).
  */
 export function eliminarConDrive(ids) {
-  return enTurno(() => eliminarConDriveAhora(ids));
-}
-async function eliminarConDriveAhora(ids) {
-  const drive = driveApi();
-  const r = { eliminadas: 0, carpetasDrive: 0, pendientes: 0, sinDrive: 0 };
-  const listas = [], fallidas = [];
-  const st = db.prepare('SELECT drive_folder_url FROM licitaciones WHERE org_id = ? AND id = ?');
-  for (const id of ids) {
-    const carpeta = String(st.get(orgId(), id)?.drive_folder_url || '').match(/\/folders\/([\w-]+)/)?.[1];
-    if (!carpeta) { listas.push(id); continue; }
-    if (!drive) { r.sinDrive++; listas.push(id); continue; }
-    try {
-      await drive.files.update({ fileId: carpeta, requestBody: { trashed: true } });
-      r.carpetasDrive++; listas.push(id);
-    } catch (e) {
-      if (Number(e.code ?? e.status) === 404) listas.push(id);   // la carpeta ya no existe en Drive
-      else { fallidas.push(id); console.error(`[drive] no se pudo eliminar la carpeta de ${id}: ${e.message}`); }
+  return enTurno(async () => {
+    const O = orgId();
+    const r = { eliminadas: 0, carpetasDrive: 0, pendientes: 0, sinDrive: 0 };
+    const listas = [], fallidas = [];
+    const carpetasDe = db.prepare('SELECT usuario_id, carpeta_id FROM drive_carpetas WHERE org_id = ? AND licitacion_id = ?');
+    const quitar = db.prepare('DELETE FROM drive_carpetas WHERE org_id = ? AND usuario_id = ? AND licitacion_id = ?');
+    const apis = new Map();
+    for (const id of ids) {
+      let fallo = false, sinDrive = false;
+      for (const c of carpetasDe.all(O, id)) {
+        if (!apis.has(c.usuario_id)) apis.set(c.usuario_id, driveApi(c.usuario_id));
+        const drive = apis.get(c.usuario_id);
+        if (!drive) { sinDrive = true; continue; }
+        try {
+          await drive.files.update({ fileId: c.carpeta_id, requestBody: { trashed: true } });
+          r.carpetasDrive++; quitar.run(O, c.usuario_id, id);
+        } catch (e) {
+          if (Number(e.code ?? e.status) === 404) quitar.run(O, c.usuario_id, id);   // la carpeta ya no existe en ese Drive
+          else { fallo = true; console.error(`[drive] no se pudo eliminar la carpeta de ${id} (usuario ${c.usuario_id}): ${e.message}`); }
+        }
+      }
+      if (fallo) { fallidas.push(id); continue; }
+      if (sinDrive) r.sinDrive++;
+      listas.push(id);
     }
-  }
-  if (r.carpetasDrive) folderCache.clear();   // la caché podría apuntar a carpetas que ya están en la papelera
-  marcarEliminacionPendiente(fallidas);
-  r.pendientes = fallidas.length;
-  r.eliminadas = eliminarLicitaciones(listas);
-  return r;
+    if (r.carpetasDrive) folderCache.clear();   // la caché podría apuntar a carpetas que ya están en la papelera
+    marcarEliminacionPendiente(fallidas);
+    r.pendientes = fallidas.length;
+    for (const id of listas) {
+      db.prepare('DELETE FROM drive_carpetas WHERE org_id = ? AND licitacion_id = ?').run(O, id);
+      db.prepare('DELETE FROM drive_archivos WHERE org_id = ? AND licitacion_id = ?').run(O, id);
+    }
+    r.eliminadas = eliminarLicitaciones(listas);
+    return r;
+  });
 }
 
 /** Vacía de la papelera de la empresa en curso lo que cumplió su plazo (y reintenta lo pendiente), con Drive. */

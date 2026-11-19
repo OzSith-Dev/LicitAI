@@ -240,6 +240,25 @@ if (!columnasDe('licitaciones').has('org_id')) {
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_documentos_lic ON documentos (org_id, licitacion_id)');
 
+// Google Drive personal de cada usuario: su conexión y lo que LicitAI subió a su Drive (carpetas y archivos).
+// `documentos.bajado_por` dice qué usuario bajó el archivo con la extensión: va al Drive de ese usuario.
+if (!columnasDe('documentos').has('bajado_por')) db.exec('ALTER TABLE documentos ADD COLUMN bajado_por INTEGER');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS drive_usuarios (
+    usuario_id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, tokens TEXT, email TEXT, ruta TEXT,
+    conectado TEXT DEFAULT (datetime('now','localtime'))
+  );
+  CREATE TABLE IF NOT EXISTS drive_carpetas (
+    org_id INTEGER NOT NULL, usuario_id INTEGER NOT NULL, licitacion_id TEXT NOT NULL, carpeta_id TEXT NOT NULL, url TEXT,
+    PRIMARY KEY (org_id, usuario_id, licitacion_id)
+  );
+  CREATE TABLE IF NOT EXISTS drive_archivos (
+    org_id INTEGER NOT NULL, usuario_id INTEGER NOT NULL, licitacion_id TEXT NOT NULL, nombre TEXT NOT NULL, drive_id TEXT, url TEXT,
+    PRIMARY KEY (org_id, usuario_id, licitacion_id, nombre)
+  );
+  CREATE INDEX IF NOT EXISTS idx_drive_carpetas_lic ON drive_carpetas (org_id, licitacion_id);
+`);
+
 // Rutas de adjuntos guardadas cuando la carpeta de datos estaba en otro lugar (p. ej. al mudar la app a un
 // servidor o a Docker): se corrigen a la carpeta actual conservando lo que va después de ".../adjuntos/"
 {
@@ -283,9 +302,6 @@ const DEFAULTS = {
   driveClientId: '',
   driveClientSecret: '',
   driveRedirectUri: '',
-  driveTokens: '',
-  driveRuta: 'MercadoPublico/Licitaciones',
-  driveEmail: '',
   iaProveedor: 'claude',
   anthropicApiKey: '',
   iaModelo: 'claude-opus-5-5',
@@ -295,7 +311,7 @@ const DEFAULTS = {
 // Lo que pertenece a cada empresa; el resto es global
 export const AJUSTES_EMPRESA = new Set(['keywords', 'maxPorKeyword', 'reprocesar', 'autoBorrarVencidas', 'esperaMin', 'esperaMax',
   'sigiloso', 'intervaloHoras', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'ultimaAuto', 'navegador', 'perfilNavegador', 'adjuntosRechazo',
-  'excluir', 'regiones', 'tipos', 'compraAgil', 'modalidades', 'avisosCorreo', 'avisosHora', 'avisosUltimo', 'horarioBot', 'driveTokens', 'driveRuta', 'driveEmail']);
+  'excluir', 'regiones', 'tipos', 'compraAgil', 'modalidades', 'avisosCorreo', 'avisosHora', 'avisosUltimo', 'horarioBot']);
 
 // Primera empresa: la instalación existente (sus ajustes de empresa pasan desde la tabla global)
 if (!db.prepare('SELECT 1 FROM organizaciones LIMIT 1').get()) {
@@ -525,7 +541,7 @@ const VENCIDA = `fecha_cierre IS NOT NULL AND
 export function listPapelera() {
   return db.prepare(`
     SELECT l.id, l.nombre, l.organismo, l.fecha_cierre, l.favorita, l.papelera_desde, COALESCE(l.papelera_motivo, 'vencida') AS papelera_motivo,
-      l.presupuesto_valor, l.presupuesto_moneda, l.drive_folder_url,
+      l.presupuesto_valor, l.presupuesto_moneda, (SELECT COUNT(*) FROM drive_carpetas c WHERE c.org_id = l.org_id AND c.licitacion_id = l.id) AS carpetas_drive,
       CAST(julianday(l.papelera_desde, '+' || ? || ' days') - julianday('now', 'localtime') + 0.999 AS INTEGER) AS dias_restantes,
       (SELECT COUNT(*) FROM documentos d WHERE d.org_id = l.org_id AND d.licitacion_id = l.id) AS documentos
     FROM licitaciones l WHERE l.org_id = ? AND papelera_desde IS NOT NULL ORDER BY l.papelera_desde DESC, l.fecha_cierre DESC
@@ -630,10 +646,10 @@ export function listBusquedas() {
   const O = orgId();
   const activas = new Set(getKeywords());
   return db.prepare('SELECT * FROM busquedas WHERE org_id = ? ORDER BY creada, rowid').all(O).map(b => {
-    const lics = db.prepare(`SELECT keywords, favorita, drive_folder_url FROM licitaciones WHERE org_id = ? AND ${conKeyword}`).all(O, b.keyword);
+    const lics = db.prepare(`SELECT keywords, favorita, (SELECT COUNT(*) FROM drive_carpetas c WHERE c.org_id = l.org_id AND c.licitacion_id = l.id) AS carpetas_drive FROM licitaciones l WHERE org_id = ? AND ${conKeyword}`).all(O, b.keyword);
     const solo = lics.filter(l => l.keywords.split('|').filter(Boolean).length === 1);
     return { ...b, activa: activas.has(b.keyword), total: lics.length, exclusivas: solo.length,
-      favoritasExclusivas: solo.filter(l => l.favorita).length, carpetasDrive: solo.filter(l => l.drive_folder_url).length };
+      favoritasExclusivas: solo.filter(l => l.favorita).length, carpetasDrive: solo.filter(l => l.carpetas_drive).length };
   });
 }
 

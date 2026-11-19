@@ -8,7 +8,6 @@ import {
   setProceso, upsertDocumento, getDocumento, registrarProcesoBusqueda, estaEnPapelera,
 } from './db.js';
 import { orgId } from './contexto.js';
-import { driveEnabled, ensureLicitacionFolder, uploadFile } from './drive.js';
 import { actualizarPresupuesto, ETIQUETA_CONFIANZA } from './presupuesto.js';
 import { terminosDe, cumple } from './texto.js';
 import { pendientesDeAdjuntos, soloContarAdjuntos } from './catalogo.js';
@@ -467,41 +466,6 @@ export async function descargarEnZip(context, ficha, lic, log, pedirTexto, anota
   }
 }
 
-async function subirADrive(lic, docs, log) {
-  const pendientes = docs.filter(d => !d.drive_url);
-  if (!driveEnabled() || pendientes.length === 0) return null;
-  const folder = await ensureLicitacionFolder(safeName(`${lic.id} - ${lic.nombre}`).slice(0, 120));
-  let ok = 0;
-  for (const d of pendientes) {
-    try {
-      const f = await uploadFile(d.local_path, folder.id);
-      upsertDocumento({ licitacion_id: lic.id, ...d, drive_id: f.id, drive_url: f.webViewLink, error: null });
-      ok++;
-    } catch (e) {
-      log(`   ✗ Drive ${d.nombre}: ${e.message}`);
-      upsertDocumento({ licitacion_id: lic.id, ...d, error: `Drive: ${e.message}` });
-    }
-  }
-  log(`   ☁ ${ok} de ${pendientes.length} subido(s) a Drive`);
-  return folder.webViewLink;
-}
-
-/** Sube a Drive cualquier documento descargado que aún no esté allí (p. ej. de antes de conectar Drive). */
-async function sincronizarDrive(log) {
-  if (!driveEnabled()) return;
-  const docs = db.prepare(`
-    SELECT d.*, l.nombre AS lic_nombre FROM documentos d JOIN licitaciones l ON l.org_id = d.org_id AND l.id = d.licitacion_id
-    WHERE d.org_id = ? AND d.local_path IS NOT NULL AND d.drive_url IS NULL
-  `).all(orgId()).filter(d => fs.existsSync(d.local_path));
-  if (docs.length === 0) return;
-  log(`Sincronizando ${docs.length} documento(s) pendientes con Drive`);
-  const porLic = Map.groupBy(docs, d => d.licitacion_id);
-  for (const [id, lista] of porLic) {
-    const folderUrl = await subirADrive({ id, nombre: lista[0].lic_nombre }, lista, log);
-    if (folderUrl) actualizarLicitacion(id, { drive_folder_url: folderUrl });
-  }
-}
-
 /**
  * Ejecuta el bot completo. `log(msg)` recibe el progreso; `shouldStop()` permite cancelar.
  * Devuelve un resumen { encontradas, nuevas, procesadas, documentos, errores }.
@@ -599,7 +563,7 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
     resumen.enPapelera = omitidas.size;
     if (omitidas.size) log(`⊘ ${omitidas.size} resultado(s) omitido(s) porque están en la papelera`);
 
-    // 2) Para cada licitación: ficha (popup) + adjuntos + Drive
+    // 2) Para cada licitación: ficha (popup) + adjuntos
     let bloqueado = false;
     const procesadasAhora = new Set();
     let posicion = 0;
@@ -607,9 +571,7 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
       progreso(++posicion, porId.size, lic.id);
       if (shouldStop()) { log('Ejecución detenida por el usuario.'); break; }
       const actual = db.prepare('SELECT proceso FROM licitaciones WHERE org_id = ? AND id = ?').get(orgId(), lic.id);
-      const faltaDrive = driveEnabled() && db.prepare(
-        'SELECT COUNT(*) AS n FROM documentos WHERE org_id = ? AND licitacion_id = ? AND local_path IS NOT NULL AND drive_url IS NULL').get(orgId(), lic.id).n > 0;
-      if (!asistida && actual?.proceso === 'completo' && !reprocesar && !faltaDrive) continue;
+      if (!asistida && actual?.proceso === 'completo' && !reprocesar) continue;
       if (actual?.proceso === 'pendiente') resumen.nuevas++;
 
       log(`▶ ${lic.id} · ${lic.nombre}`);
@@ -646,9 +608,8 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
           else { log('   Sin adjuntos publicados'); actualizarLicitacion(lic.id, { adjuntos_total: 0 }); }
           resumen.documentos += docs.length;
 
-          const folderUrl = await subirADrive(lic, docs, log);
           const conError = db.prepare('SELECT COUNT(*) AS n FROM documentos WHERE org_id = ? AND licitacion_id = ? AND error IS NOT NULL').get(orgId(), lic.id).n;
-          setProceso(lic.id, conError ? 'con_errores' : 'completo', conError ? `${conError} documento(s) con error` : null, folderUrl);
+          setProceso(lic.id, conError ? 'con_errores' : 'completo', conError ? `${conError} documento(s) con error` : null);
           resumen.procesadas++;
         }
       } catch (e) {
@@ -687,7 +648,6 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
       }
     }
 
-    try { await sincronizarDrive(log); } catch (e) { log(`✗ Sincronización con Drive: ${e.message}`); }
   } finally {
     await cerrar().catch(() => {});
   }

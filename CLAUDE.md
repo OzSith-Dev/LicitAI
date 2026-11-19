@@ -94,16 +94,21 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
   mientras la verificación rechace al bot, no llega a mostrar la imagen.
 
 - **Papelera y Google Drive (19-11):** toda licitación de la papelera se elimina sola a los 30 días de llegar (las ★ no);
-  eliminar (a mano, por plazo o al borrar una búsqueda) también manda su carpeta de Drive a la papelera de Drive
+  eliminar (a mano, por plazo o al borrar una búsqueda) también manda su carpeta de Drive a la papelera de Drive (del Drive de cada usuario que la tenga)
   (`eliminarConDrive`, `purgarPapelera` en `src/drive.js`; corre al iniciar y cada hora). Si Drive falla, la licitación
   queda con `papelera_motivo = 'eliminar'` y se reintenta. Probado con un Drive simulado sobre una copia; **sin prueba
   contra Google Drive real** (en producción Drive no está conectado).
 
-- **Respaldo en Drive de lo que baja la extensión (19-11):** al terminar una descarga (`/listo`), al iniciar, cada hora y al
-  conectar Drive, la web sube al Drive de la empresa los adjuntos guardados que aún no tienen `drive_url`
-  (`respaldarEnDrive` en `src/drive.js`; no respalda la papelera; una operación de Drive a la vez por empresa). Probado
-  con un Drive simulado (`node --import <simulador>`), incluida una falla y su reintento; **sin prueba contra Google
-  Drive real**.
+- **Google Drive personal por usuario (19-11, decisión del usuario):** ya no hay Drive de la empresa. Cada usuario conecta
+  su Google Drive en «Mi Google Drive» (menú de la cuenta; Configuración quedó abierta a todos, con los paneles de
+  administración ocultos) y recibe ahí lo que **él** baja con la extensión (`documentos.bajado_por`). Tablas
+  `drive_usuarios`, `drive_carpetas`, `drive_archivos`; `respaldarEnDrive` (`src/drive.js`) corre al terminar una descarga,
+  al iniciar, cada hora y al conectar; una operación de Drive a la vez por empresa. Eliminar una licitación manda a la
+  papelera su carpeta en el Drive de cada usuario que la tenga. Lo que baja el bot no va a ningún Drive (el bot ya no
+  usa Drive). La conexión antigua por empresa se traspasa sola al usuario que la hizo. La app de Google (Client ID y
+  Secret) sigue siendo una, del propietario. Probado con un Google simulado (`node --import <simulador>`) y dos usuarios;
+  **sin prueba contra Google real**. Para que cualquier cliente conecte su cuenta, la app de Google Cloud debe estar
+  publicada (en modo de prueba solo entran los correos anotados como usuarios de prueba).
 
 - **Total de documentos por licitación (19-11):** no existe en ninguna fuente pública (la API no lo trae; OCDS responde
   «Unable to connect to the remote server»; la ficha pública no lista los adjuntos y su sección 4 acertó el total en 1

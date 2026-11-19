@@ -17,7 +17,6 @@ async function api(url, opts = {}) {
 function currentTab() {
   const t = location.hash.replace('#', '').split('?')[0];
   if (t === 'ejecuciones' || t === 'bot') return 'buscador';
-  if (t === 'config' && !document.body.classList.contains('es-admin')) return 'licitaciones';   // Configuración: solo administradores
   if (t === 'empresas' && (!document.body.classList.contains('es-propietario') || document.body.classList.contains('una-empresa'))) return 'licitaciones';
   return ['licitaciones', 'buscador', 'papelera', 'config', 'empresas'].includes(t) ? t : 'licitaciones';
 }
@@ -29,10 +28,14 @@ function showTab() {
   if (tab === 'config' || tab === 'buscador') loadConfig();
   if (tab === 'config') {
     if (esPropietario()) { loadDiccionario(); loadCorreos(); }
-    loadUsuarios(); loadEmpresaPropia();
-    if (!document.body.classList.contains('una-empresa')) loadPlan();
+    // Quien no es administrador solo ve lo suyo: su extensión y su Google Drive
+    if (document.body.classList.contains('es-admin')) {
+      loadUsuarios(); loadEmpresaPropia();
+      if (!document.body.classList.contains('una-empresa')) loadPlan();
+    }
     // Menú › Usuarios: lleva directo al administrador de usuarios
     if (location.hash.startsWith('#config?usuarios')) requestAnimationFrame(() => $('#panel-usuarios').scrollIntoView({ block: 'start' }));
+    if (location.hash.startsWith('#config?midrive')) requestAnimationFrame(() => $('#panel-drive').scrollIntoView({ block: 'start' }));
   }
   if (tab === 'empresas') loadEmpresas();
   if (tab === 'buscador') loadEjecuciones();
@@ -320,7 +323,7 @@ async function borrarBusqueda(kw) {
     if (tabActiva === kw) elegirTab('', false);
     flash(`Búsqueda «${kw}» eliminada${r.eliminadas ? `: ${r.eliminadas} licitaciones borradas` : ''}${r.carpetasDrive ? ` y ${r.carpetasDrive} carpetas de Drive enviadas a la papelera` : ''}.`
       + (r.erroresDrive ? ` ${r.erroresDrive} quedaron en la papelera con la eliminación pendiente porque Google Drive no respondió; se reintenta sola.` : '')
-      + (r.sinDrive ? ` ${r.sinDrive} tenían carpeta en Google Drive, pero Drive está desconectado: esa carpeta no se pudo quitar.` : ''), Boolean(r.erroresDrive || r.sinDrive));
+      + (r.sinDrive ? ` ${r.sinDrive} tenían una carpeta en el Google Drive de un usuario que lo desconectó: esa carpeta no se pudo quitar.` : ''), Boolean(r.erroresDrive || r.sinDrive));
     await loadLicitaciones({ forzar: true });
   } catch (err) { flash(err.message, true); }
 }
@@ -610,7 +613,7 @@ function docRow(d, fuente, carpetaUrl) {
     <div>
       <div class="doc-name">${esc(d.nombre)}</div>
       ${esFuente ? '<span class="fuente-tag">$ Origen del presupuesto</span>' : ''}
-      <div class="doc-sub">${esc([d.tipo, d.tamano, d.fecha_subida && 'subido ' + d.fecha_subida, d.drive_url && 'respaldado en Drive'].filter(Boolean).join(' · '))}</div>
+      <div class="doc-sub">${esc([d.tipo, d.tamano, d.fecha_subida && 'subido ' + d.fecha_subida, d.drive_url && 'en tu Google Drive'].filter(Boolean).join(' · '))}</div>
       ${d.error ? `<div class="doc-err">${esc(d.error)}</div>` : ''}
     </div>
     <div class="doc-links">${links}</div>
@@ -1391,9 +1394,10 @@ async function loadConfig() {
   const st = $('#drive-status');
   st.className = 'drive-status' + (d.conectado ? ' ok' : '');
   st.textContent = d.conectado
-    ? `Conectado${d.email ? ' como ' + d.email : ''}. Los adjuntos se respaldan en “${d.ruta}”.`
-    : d.configurado ? 'Credenciales guardadas. Falta conectar con tu cuenta de Google.'
-      : 'No configurado. Los adjuntos se guardan solo en este equipo (carpeta data/adjuntos).';
+    ? `Conectado${d.email ? ' como ' + d.email : ''}. Lo que bajes con la extensión se copia a “${d.ruta}” de tu Drive.`
+    : d.configurado ? 'Sin conectar. Presiona «Conectar con Google» para usar tu Drive personal.'
+      : 'Google Drive aún no está habilitado en el servicio.';
+  $('#btn-connect').hidden = !d.configurado && !esPropietario();
   $('#btn-disconnect').hidden = !d.conectado;
 
   $('#c-ia-proveedor').value = c.iaProveedor;
@@ -1434,7 +1438,7 @@ async function loadConfig() {
   $('#btn-ia-borrar').hidden = !actual.configurada || actual.desdeEntorno;
 
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
-  if (params.has('drive')) flash('Google Drive conectado correctamente.');
+  if (params.get('drive') === 'ok') flash('Tu Google Drive quedó conectado. Lo que ya habías bajado se está copiando ahí.');
   if (params.has('drive_error')) flash('No se pudo conectar Google Drive: ' + params.get('drive_error'), true);
   if (params.toString()) history.replaceState(null, '', '#config');
 }
@@ -1497,7 +1501,7 @@ $('#btn-connect').addEventListener('click', async () => {
 });
 $('#btn-disconnect').addEventListener('click', async () => {
   await api('/api/drive/disconnect', { method: 'POST' });
-  flash('Google Drive desconectado.');
+  flash('Tu Google Drive quedó desconectado. Lo que ya estaba en tu Drive sigue ahí.');
   loadConfig();
 });
 
@@ -1738,7 +1742,7 @@ async function restaurarPapelera(ids) {
 async function eliminarPapelera(ids, todas = false) {
   const lista = todas ? papelera : papelera.filter(l => ids.includes(l.id));
   const fav = lista.filter(l => l.favorita).length;
-  const conDrive = lista.filter(l => l.drive_folder_url).length;
+  const conDrive = lista.filter(l => l.carpetas_drive).length;
   const ok = await confirmar({
     titulo: todas ? '¿Vaciar la papelera?' : lista.length === 1 ? `¿Eliminar definitivamente ${lista[0].id}?` : `¿Eliminar definitivamente ${lista.length} licitaciones?`,
     html: `<p>Esta acción <b>no se puede deshacer</b>.</p>
@@ -1750,7 +1754,7 @@ async function eliminarPapelera(ids, todas = false) {
   const r = await api('/api/papelera/eliminar', { method: 'POST', body: todas ? { todas: true } : { ids } });
   flash(`${r.eliminadas} licitación(es) eliminada(s) definitivamente${r.carpetasDrive ? `, con ${r.carpetasDrive} carpeta(s) de Google Drive` : ''}.`
     + (r.pendientes ? ` ${r.pendientes} quedaron con la eliminación pendiente porque Google Drive no respondió; se reintenta sola.` : '')
-    + (r.sinDrive ? ` ${r.sinDrive} tenían carpeta en Google Drive, pero Drive está desconectado: esa carpeta no se pudo quitar.` : ''), Boolean(r.pendientes || r.sinDrive));
+    + (r.sinDrive ? ` ${r.sinDrive} tenían una carpeta en el Google Drive de un usuario que lo desconectó: esa carpeta no se pudo quitar.` : ''), Boolean(r.pendientes || r.sinDrive));
   loadPapelera();
 }
 $('#btn-pap-restaurar').addEventListener('click', () => restaurarPapelera(seleccionPapelera()));

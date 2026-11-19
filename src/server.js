@@ -11,7 +11,7 @@ import {
 import { conOrg, orgId } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
 import { configIA, probarIA, cuotaIA } from './ia.js';
-import { driveStatus, getAuthUrl, handleOAuthCallback, disconnect, eliminarConDrive, purgarPapelera, respaldarEnDrive } from './drive.js';
+import { driveStatus, getAuthUrl, handleOAuthCallback, disconnect, eliminarConDrive, purgarPapelera, respaldarEnDrive, setRutaDrive, enlacesDrive, olvidarDriveDeUsuario } from './drive.js';
 import { abrirEnExplorador, precalentarExplorador } from './explorador.js';
 import {
   hayUsuarios, crearUsuario, iniciarSesion, cambiarClave, usuarioDeSesion, ponerCookie, cerrarSesion, exigirSesion, soloAdmin,
@@ -212,7 +212,7 @@ app.post('/api/usuarios/:id/invitar', soloAdmin, wrapAsync(async (req, res) => {
   await invitarUsuario(id, req.usuario);
   res.json({ enviado: u.email });
 }));
-app.delete('/api/usuarios/:id', soloAdmin, wrapAuth((req, res) => { eliminarUsuario(Number(req.params.id), req.usuario); res.json({ ok: true }); }));
+app.delete('/api/usuarios/:id', soloAdmin, wrapAuth((req, res) => { eliminarUsuario(Number(req.params.id), req.usuario); olvidarDriveDeUsuario(Number(req.params.id)); res.json({ ok: true }); }));
 
 // --- Datos de la propia empresa (los usa la facturación) ---
 app.get('/api/empresa', (req, res) => {
@@ -285,8 +285,10 @@ app.get('/api/licitaciones', (req, res) => {
   const enCola = apiConfigurada() && getSettings().adjuntosSolo !== 'contar' ? new Set(pendientesDeAdjuntos().map(p => p.id)) : null;
   const modoAdj = ['todas', 'favoritas'].includes(getSettings().adjuntosSolo) ? getSettings().adjuntosSolo : 'ninguna';
   const soloFavoritas = modoAdj === 'favoritas';
+  const drive = enlacesDrive(req.usuario.id);   // lo que está en el Drive personal de quien mira
   const lics = lista.map(l => ({
     ...l,
+    drive_folder_url: drive.carpetas.get(l.id) || null,
     seguimiento: seguimiento[l.id] || null,
     anexos_ficha: anexos[l.id] ?? null,
     adjuntos_cola: enCola ? enCola.has(l.id) : null,
@@ -294,6 +296,7 @@ app.get('/api/licitaciones', (req, res) => {
     adjuntos_con_extension: modoAdj === 'ninguna',
     documentos: l.documentos.map(d => ({
       ...d,
+      drive_url: drive.archivos.get(`${l.id}|${d.nombre}`) || null,
       local_url: d.local_path ? '/adjuntos/' + path.relative(DOWNLOADS_DIR, d.local_path).split(path.sep).map(encodeURIComponent).join('/') : null,
       local_path: undefined,
     })),
@@ -313,7 +316,7 @@ app.post('/api/documentos/:id/carpeta', wrap(async (req, res) => {
     local = await new Promise(ok => execFile('wslpath', ['-w', ruta], (e, out) => ok(e ? '' : out.trim())));
   }
   const origen = await abrirEnExplorador({
-    ruta: (getSettings().driveRuta || '').split('/').map(p => p.trim()).filter(Boolean).join('\\'),
+    ruta: driveStatus(req.usuario.id).ruta.split('/').join('\\'),
     id: d.licitacion_id,
     archivo: d.local_path ? path.basename(d.local_path) : d.nombre,
     local,
@@ -436,8 +439,9 @@ app.get('/api/config', (req, res) => {
     horarioBot: horarioBot(),
     driveClientId: s.driveClientId,
     driveClientSecretSet: Boolean(s.driveClientSecret),
-    driveRuta: s.driveRuta,
-    drive: driveStatus(),
+    // Google Drive es personal: cada usuario ve y conecta el suyo
+    driveRuta: driveStatus(req.usuario.id).ruta,
+    drive: driveStatus(req.usuario.id),
     redirectUriSugerida: `${req.protocol}://${req.get('host')}/oauth2callback`,
     // La IA va incluida en el servicio: solo el propietario ve y cambia sus credenciales
     iaProveedor: s.iaProveedor,
@@ -457,7 +461,7 @@ const listaAjuste = json => { try { const l = JSON.parse(json); return Array.isA
 
 // Ajustes de la empresa que solo cambia un administrador; los del servicio (IA y app de Google), solo el propietario.
 // El resto, como las búsquedas, lo puede cambiar cualquier usuario.
-const CONFIG_ADMIN = ['autoBorrarVencidas', 'driveRuta', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'navegador', 'perfilNavegador', 'horarioBot', 'avisosCorreo', 'avisosHora'];
+const CONFIG_ADMIN = ['autoBorrarVencidas', 'intervaloMin', 'adjuntosPorTramo', 'adjuntosSolo', 'navegador', 'perfilNavegador', 'horarioBot', 'avisosCorreo', 'avisosHora'];
 const CONFIG_PROPIETARIO = ['driveClientId', 'driveClientSecret', 'iaProveedor', 'anthropicApiKey', 'borrarAnthropicApiKey', 'iaModelo',
   'geminiApiKey', 'borrarGeminiApiKey', 'geminiModelo',
   'correoProveedor', 'cfAccountId', 'cfApiToken', 'msTenantId', 'msClientId', 'msClientSecret', 'correoRemitente', 'appUrl', 'turnstileSiteKey', 'turnstileSecret', 'registroAbierto', 'horarioServidor',
@@ -511,7 +515,7 @@ app.put('/api/config', wrap((req, res) => {
   if (b.apiDetallesPorTramo != null) setSetting('apiDetallesPorTramo', Math.min(1000, Math.max(20, Math.round(Number(b.apiDetallesPorTramo) || 300))));
   if (b.horarioServidor != null) setSetting('horarioServidor', JSON.stringify(normalizarHorario(b.horarioServidor)));
   if (b.horarioBot != null) setSetting('horarioBot', JSON.stringify(validarVentanaBot(b.horarioBot)));
-  if (b.driveRuta != null) setSetting('driveRuta', String(b.driveRuta).trim() || 'MercadoPublico/Licitaciones');
+  if (b.driveRuta != null) setRutaDrive(req.usuario.id, b.driveRuta);
   if (b.driveClientId != null) setSetting('driveClientId', String(b.driveClientId).trim());
   if (b.driveClientSecret) setSetting('driveClientSecret', String(b.driveClientSecret).trim());
   if (b.iaProveedor === 'claude' || b.iaProveedor === 'gemini') setSetting('iaProveedor', b.iaProveedor);
@@ -588,23 +592,25 @@ app.post('/api/diccionario', soloPropietario, wrap(async (req, res) => {
 app.delete('/api/diccionario/:id', soloPropietario, (req, res) => { eliminarFrase(Number(req.params.id)); res.json({ ok: true }); });
 
 // --- Google Drive OAuth ---
-app.get('/api/drive/auth-url', soloAdmin, wrap((req, res) => {
+// Cada usuario conecta su Drive personal (no hace falta ser administrador)
+app.get('/api/drive/auth-url', wrap((req, res) => {
   setSetting('driveRedirectUri', `${req.protocol}://${req.get('host')}/oauth2callback`);
-  res.json({ url: getAuthUrl() });
+  res.json({ url: getAuthUrl(req.usuario.id) });
 }));
 
 app.get('/oauth2callback', async (req, res) => {
   try {
     if (req.query.error) throw new Error(String(req.query.error));
-    await handleOAuthCallback(String(req.query.code));
-    respaldarEnDrive().catch(e => console.error('[drive]', e.message));   // lo que ya estaba descargado, a Drive
+    await handleOAuthCallback(String(req.query.code), req.query.state, req.usuario.id);
+    // Lo que este usuario ya había descargado pasa a su Drive
+    respaldarEnDrive({ usuarioId: req.usuario.id }).catch(e => console.error('[drive]', e.message));
     res.redirect('/#config?drive=ok');
   } catch (e) {
     res.redirect('/#config?drive_error=' + encodeURIComponent(e.message));
   }
 });
 
-app.post('/api/drive/disconnect', soloAdmin, (req, res) => { disconnect(); res.json({ ok: true }); });
+app.post('/api/drive/disconnect', (req, res) => { disconnect(req.usuario.id); res.json({ ok: true }); });
 
 // --- Ejecución del bot ---
 app.get('/api/run', (req, res) => res.json(runState()));
@@ -646,17 +652,17 @@ db.prepare("UPDATE licitaciones SET proceso = 'pendiente' WHERE proceso = 'proce
 scheduleRuns();
 // Al iniciar y cada hora, por empresa: las vencidas pasan a la papelera y la papelera elimina lo que cumplió su
 // plazo, en LicitAI y en Google Drive (aunque nadie abra la app; el servidor no está encendido de noche).
-// Después se respalda en Drive lo que falte.
+// Después se traspasa al Drive de cada usuario lo que falte.
 const vencidasTodas = async () => {
   for (const o of listOrganizaciones()) {
     try {
       const r = await conOrg(o.id, () => { gestionarVencidas(); return purgarPapelera(); });
       if (r.eliminadas || r.pendientes) console.log(`[papelera] org ${o.id}: ${r.eliminadas} eliminada(s), ${r.carpetasDrive} carpeta(s) de Drive, ${r.pendientes} pendiente(s) por Drive`);
     } catch (e) { console.error('[papelera]', e.message); }
-    // Respaldo en Drive de los adjuntos que aún no están allá (después de la papelera: lo eliminado no se sube)
+    // Traspaso al Drive personal de cada usuario de lo que bajó y aún no está allá (después de la papelera)
     try {
       const r = await conOrg(o.id, () => respaldarEnDrive());
-      if (r.subidos || r.fallidos) console.log(`[drive] org ${o.id}: ${r.subidos} archivo(s) respaldado(s) de ${r.licitaciones} licitación(es), ${r.fallidos} con falla`);
+      if (r.subidos || r.fallidos) console.log(`[drive] org ${o.id}: ${r.subidos} archivo(s) traspasado(s) a Drive de ${r.licitaciones} licitación(es), ${r.fallidos} con falla`);
     } catch (e) { console.error('[drive]', e.message); }
   }
 };

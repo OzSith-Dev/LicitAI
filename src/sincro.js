@@ -5,8 +5,8 @@
 import path from 'node:path';
 import { db, DOWNLOADS_DIR, carpetaAdjuntos } from './db.js';
 
-// Ajustes globales que el bot usa (Drive e IA). El resto (correo, Turnstile, etc.) no sale de la web.
-const AJUSTE_BOT = /^(drive|ia|anthropic|gemini|fuenteDatos)/i;
+// Ajustes globales que el bot usa (IA). El resto (correo, Turnstile, Google Drive, etc.) no sale de la web.
+const AJUSTE_BOT = /^(ia|anthropic|gemini|fuenteDatos)/i;
 
 // clave: columnas que identifican la fila en ambas bases (los id autoincrementales no coinciden entre ellas)
 const TABLAS = [

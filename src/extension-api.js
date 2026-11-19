@@ -10,7 +10,7 @@ import { db, carpetaAdjuntos, getLicitacion, upsertDocumento, setProceso, getOrg
 import { conOrg } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
 import { APP_NOMBRE } from './marca.js';
-import { driveEnabled, respaldarEnDrive } from './drive.js';
+import { driveStatus, respaldarEnDrive } from './drive.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS extension_claves (
   usuario_id INTEGER PRIMARY KEY,
@@ -94,12 +94,14 @@ export function montarApiExtension(app) {
       fs.renameSync(tmp, archivo);
       const q = k => (req.query[k] ? String(req.query[k]).slice(0, 300) : null);
       upsertDocumento({ licitacion_id: l.id, nombre: String(req.query.nombre).slice(0, 300), tipo: q('tipo'), descripcion: q('descripcion'), tamano: q('tamano'), fecha_subida: q('fecha'), local_path: archivo, error: null });
+      // Quién lo bajó: el archivo se traspasa al Google Drive personal de ese usuario (si lo tiene conectado)
+      db.prepare('UPDATE documentos SET bajado_por = ? WHERE org_id = ? AND licitacion_id = ? AND nombre = ?').run(req.usuarioExt.id, req.usuarioExt.org_id, l.id, String(req.query.nombre).slice(0, 300));
       res.json({ ok: true, bytes: req.body.length });
     } catch (e) { err(res, e); }
   });
 
   // Terminó de enviar: la licitación queda con sus documentos listos, se recalcula el presupuesto con ellos y se
-  // respaldan en Google Drive (si la empresa lo tiene conectado)
+  // traspasan al Google Drive del usuario (si lo tiene conectado)
   r.post('/licitaciones/:id/listo', async (req, res) => {
     try {
       const l = getLicitacion(req.params.id);
@@ -108,9 +110,9 @@ export function montarApiExtension(app) {
       if (conArchivo && l.proceso !== 'no_aplica') setProceso(l.id, 'completo', null);
       let presupuesto = null;
       try { const p = await actualizarPresupuesto(l.id); presupuesto = p?.resultado ? { valor: p.resultado.valor, moneda: p.resultado.moneda, fuente: p.resultado.fuente } : null; } catch { /* el presupuesto se puede recalcular después */ }
-      // Respaldo en el Google Drive de la empresa, sin hacer esperar a la extensión; si falla, se reintenta cada hora
-      const respaldo = driveEnabled();
-      if (respaldo) respaldarEnDrive(l.id).catch(e => console.error(`[drive] respaldo de ${l.id}: ${e.message}`));
+      // Traspaso al Google Drive personal de quien los bajó, sin hacer esperar a la extensión; si falla, se reintenta cada hora
+      const respaldo = driveStatus(req.usuarioExt.id).conectado;
+      if (respaldo) respaldarEnDrive({ usuarioId: req.usuarioExt.id, licId: l.id }).catch(e => console.error(`[drive] traspaso de ${l.id}: ${e.message}`));
       res.json({ ok: true, documentos: conArchivo, presupuesto, respaldoDrive: respaldo });
     } catch (e) { err(res, e); }
   });

@@ -552,13 +552,14 @@
                 <span class="campo"><input type="number" id="c-tramo" min="1" max="30" step="1"><i>licit.</i></span>
                 <small class="hint">Cuántas licitaciones baja sus adjuntos en cada tramo. Pocas y espaciadas evitan el bloqueo de Mercado Público.</small>
               </label>
-              <label class="solo-admin">El bot baja adjuntos de
+              <label class="solo-admin">El bot y los adjuntos
                 <select id="c-adj-solo">
-                  <option value="ninguna">Ninguna: uso la extensión de navegador</option>
-                  <option value="todas">Todas las que calzan con mis palabras</option>
-                  <option value="favoritas">Solo las que marco con ★</option>
+                  <option value="ninguna">No los toca: uso la extensión de navegador</option>
+                  <option value="contar">Solo cuenta los documentos (no los descarga)</option>
+                  <option value="todas">Descarga los de todas las que calzan con mis palabras</option>
+                  <option value="favoritas">Descarga solo los de las que marco con ★</option>
                 </select>
-                <small class="hint">Lo normal es «Ninguna»: los adjuntos los baja tu navegador con la extensión de LicitAI (botón «Descargar adjuntos») y el bot no visita Mercado Público.</small>
+                <small class="hint">Los adjuntos los baja tu navegador con la extensión de LicitAI (botón «Descargar adjuntos»). Con «Solo cuenta», el bot abre la ventana de adjuntos de cada licitación nueva para anotar cuántos documentos tiene, una por tramo y sin descargar; el listado deja de decir «cantidad por conocer».</small>
               </label>
             </div>
             <p class="hint" id="api-modo" hidden></p>

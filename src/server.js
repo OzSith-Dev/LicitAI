@@ -281,7 +281,8 @@ app.get('/api/licitaciones', (req, res) => {
   const seguimiento = seguimientoDe(lista.map(l => l.id));   // cambios de estado y resultado, según la API
   const anexos = anexosFichaDe(lista.map(l => l.id));         // mínimo de documentos, según la ficha pública
   // Con la API: cuáles esperan su tramo del bot (el resto de las pendientes no tendrá adjuntos, p. ej. sin ★)
-  const enCola = apiConfigurada() ? new Set(pendientesDeAdjuntos().map(p => p.id)) : null;
+  // (en modo 'contar' el bot no descarga: para el listado es lo mismo que 'ninguna', los adjuntos van por la extensión)
+  const enCola = apiConfigurada() && getSettings().adjuntosSolo !== 'contar' ? new Set(pendientesDeAdjuntos().map(p => p.id)) : null;
   const modoAdj = ['todas', 'favoritas'].includes(getSettings().adjuntosSolo) ? getSettings().adjuntosSolo : 'ninguna';
   const soloFavoritas = modoAdj === 'favoritas';
   const lics = lista.map(l => ({
@@ -420,7 +421,7 @@ app.get('/api/config', (req, res) => {
     sigiloso: s.sigiloso !== 'false',
     intervaloMin: Number(s.intervaloMin) || 0,
     adjuntosPorTramo: Number(s.adjuntosPorTramo) || 8,
-    adjuntosSolo: ['todas', 'favoritas'].includes(s.adjuntosSolo) ? s.adjuntosSolo : 'ninguna',
+    adjuntosSolo: ['todas', 'favoritas', 'contar'].includes(s.adjuntosSolo) ? s.adjuntosSolo : 'ninguna',
     navegador: s.navegador === 'completo' ? 'completo' : 'reducido',
     perfilNavegador: s.perfilNavegador === 'true',
     // Filtros de la búsqueda: palabras que descartan, regiones y tamaños (vacío = sin filtro)
@@ -500,7 +501,7 @@ app.put('/api/config', wrap((req, res) => {
   // Tramos del bot de la empresa: cada cuántos minutos trabaja (0 = solo manual) y cuántas licitaciones por tramo
   if (b.intervaloMin != null) { const m = Math.round(Number(b.intervaloMin) || 0); setSetting('intervaloMin', m <= 0 ? 0 : Math.min(1440, Math.max(10, m))); }
   if (b.adjuntosPorTramo != null) setSetting('adjuntosPorTramo', Math.min(30, Math.max(1, Math.round(Number(b.adjuntosPorTramo) || 8))));
-  if (['ninguna', 'todas', 'favoritas'].includes(b.adjuntosSolo)) setSetting('adjuntosSolo', b.adjuntosSolo);
+  if (['ninguna', 'contar', 'todas', 'favoritas'].includes(b.adjuntosSolo)) setSetting('adjuntosSolo', b.adjuntosSolo);
   if (b.navegador === 'reducido' || b.navegador === 'completo') setSetting('navegador', b.navegador);
   if (b.perfilNavegador != null) setSetting('perfilNavegador', Boolean(b.perfilNavegador));
   // API de Mercado Público (servicio)

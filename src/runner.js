@@ -88,9 +88,13 @@ export function actualizarAhora() {
     Object.assign(s, { log: lineas, resumen: null, progreso: null, inicio: null });
   } else if (pendientes) {
     startRun('manual').catch(() => {});
-    s.log.unshift(...lineas, `[${hora()}] El bot bajará los adjuntos de ${pendientes} licitación(es) pendiente(s), por tramos.`);
+    s.log.unshift(...lineas, getSettings().adjuntosSolo === 'contar'
+      ? `[${hora()}] El bot contará los documentos de ${pendientes} licitación(es), por tramos y sin descargarlos.`
+      : `[${hora()}] El bot bajará los adjuntos de ${pendientes} licitación(es) pendiente(s), por tramos.`);
   } else {
-    nota(!['todas', 'favoritas'].includes(getSettings().adjuntosSolo)
+    nota(getSettings().adjuntosSolo === 'contar'
+      ? 'El bot ya anotó la cantidad de documentos de todas tus licitaciones. Los adjuntos se bajan con la extensión de navegador («Descargar adjuntos»).'
+      : !['todas', 'favoritas'].includes(getSettings().adjuntosSolo)
       ? 'Los adjuntos se bajan con la extensión de navegador («Descargar adjuntos» en cada licitación); el bot no visita Mercado Público.'
       : getSettings().adjuntosSolo === 'favoritas'
       ? 'El bot no tiene adjuntos que bajar: está configurado para bajar solo los de las licitaciones que marques con ★.'
@@ -164,6 +168,7 @@ function finalizar(s, resumen) {
   const log = s.anotar;
   log(`Fin: ${resumen.encontradas} encontradas · ${resumen.fichas} fichas leídas · ${resumen.procesadas} con adjuntos descargados`
     + ` · ${resumen.pendientes} con adjuntos pendientes · ${resumen.documentos} documentos · ${resumen.conPresupuesto} con presupuesto · ${resumen.errores} errores`);
+  if (resumen.contadas) log(`${resumen.contadas} licitación(es) con su cantidad de documentos anotada (sin descargar).`);
   if (resumen.enCola === undefined && resumen.encontradas > resumen.fichas + resumen.errores) log(`(${resumen.encontradas - resumen.fichas - resumen.errores} ya estaban completas de ejecuciones anteriores)`);
   const v = gestionarVencidas();
   if (v.movidas) log(`🗑 ${v.movidas} licitación(es) vencida(s) pasaron a la papelera`);

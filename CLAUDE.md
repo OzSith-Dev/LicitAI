@@ -99,6 +99,12 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
   queda con `papelera_motivo = 'eliminar'` y se reintenta. Probado con un Drive simulado sobre una copia; **sin prueba
   contra Google Drive real** (en producción Drive no está conectado). Lo que baja la extensión no se sube a Drive.
 
+- **Total de documentos por licitación (19-11):** no existe en ninguna fuente pública (la API no lo trae; OCDS responde
+  «Unable to connect to the remote server»; la ficha pública no lista los adjuntos y su sección 4 acertó el total en 1
+  de 13). Solo está en la ventana «Ver adjuntos». Por eso el bot tiene el modo `adjuntosSolo = 'contar'`: abre esa
+  ventana, anota `adjuntos_total` y no descarga. OmniSoft quedó en «contar», 1 licitación por tramo, tramo cada 60 min.
+  `MP_BASE` (variable de entorno) apunta el bot al simulador local para pruebas.
+
 Pendiente de decidir o construir:
 
 - **Extensión de navegador** (`extension/`, `src/extension-api.js`): prototipo hecho el 19-11. En la ventana
@@ -115,7 +121,6 @@ Pendiente de decidir o construir:
   versión anterior (con diálogo); la versión en segundo plano está probada solo contra el simulador. Pendiente: agregar la licitación al listado
   si no está, Compra Ágil, empaquetar o publicar en la tienda, clave visible para usuarios no administradores.
   No guardar claves de Mercado Público de los clientes.
-- Volver OmniSoft a «solo las ★» y al navegador reducido cuando termine la medición, si corresponde.
 - **Fase 4:** resumen de las bases con IA (requisitos, criterios, garantías, multas, con cita) y recomendación
   de postular. La IA no se ha probado en serio con una clave real.
 - **Fase 5:** seguimiento comercial (en estudio, postulada, ganada, perdida), notas, responsable.

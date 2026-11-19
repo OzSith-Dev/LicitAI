@@ -11,9 +11,9 @@ import { orgId } from './contexto.js';
 import { driveEnabled, ensureLicitacionFolder, uploadFile } from './drive.js';
 import { actualizarPresupuesto, ETIQUETA_CONFIANZA } from './presupuesto.js';
 import { terminosDe, cumple } from './texto.js';
-import { pendientesDeAdjuntos } from './catalogo.js';
+import { pendientesDeAdjuntos, soloContarAdjuntos } from './catalogo.js';
 
-const BASE = 'https://www.mercadopublico.cl';
+const BASE = process.env.MP_BASE || 'https://www.mercadopublico.cl';   // MP_BASE: solo para probar contra el simulador local
 const SEARCH_PAGE = `${BASE}/Home/BusquedaLicitacion`;
 // El bot se presenta con la versión REAL de su navegador. Mercado Público pide a Google reCAPTCHA una
 // puntuación del visitante antes de mostrar los adjuntos, y una identidad que no calza con el navegador la
@@ -165,7 +165,7 @@ async function buscar(frame, keyword, pagina) {
 
 /** Abre la ficha como ventana emergente (igual que al hacer clic en el resultado); sin buscador, va directo. */
 async function abrirFicha(context, frame, url) {
-  const httpsUrl = url.replace(/^http:/, 'https:');
+  const httpsUrl = url.replace(/^http:\/\/www\.mercadopublico/, 'https://www.mercadopublico');
   if (frame) try {
     const [popup] = await Promise.all([
       context.waitForEvent('page', { timeout: 15000 }),
@@ -236,8 +236,11 @@ async function abrirAdjuntos(context, ficha) {
   }
 }
 
-/** "Ver adjuntos": abre la ventana de anexos y descarga uno a uno con "Ver Anexo". */
-async function descargarAdjuntos(context, ficha, lic, log, espera, anotarVerificacion = () => {}) {
+/**
+ * "Ver adjuntos": abre la ventana de anexos y descarga uno a uno con "Ver Anexo". Con `soloContar`, anota cuántos
+ * documentos hay (el único lugar donde Mercado Público informa el total) y cierra la ventana sin descargar nada.
+ */
+async function descargarAdjuntos(context, ficha, lic, log, espera, anotarVerificacion = () => {}, soloContar = false) {
   // Antes de mostrar los adjuntos, el sitio consulta a reCAPTCHA y devuelve la puntuación que obtuvo el bot
   // ({"valid":true,"score":0.8}). Se anota en cada intento: es el dato para saber qué ritmo tolera el sitio.
   let verificacion = null;
@@ -271,6 +274,7 @@ async function descargarAdjuntos(context, ficha, lic, log, espera, anotarVerific
     });
     log(`   ${filas.length} adjunto(s) encontrados`);
     actualizarLicitacion(lic.id, { adjuntos_total: filas.length });
+    if (soloContar) return [];
 
     const dir = path.join(carpetaAdjuntos(), safeName(lic.id));
     fs.mkdirSync(dir, { recursive: true });
@@ -359,6 +363,7 @@ export async function descargarEnZip(context, ficha, lic, log, pedirTexto, anota
     const filas = await leerFilas();
     log(`   ${filas.length} adjunto(s) encontrados`);
     actualizarLicitacion(lic.id, { adjuntos_total: filas.length });
+    if (soloContar) return [];
     if (!filas.length) return [];
     const kb = f => Number(String(f.tamano).replace(/\D/g, '')) || 0;
     const dir = path.join(carpetaAdjuntos(), safeName(lic.id));
@@ -521,6 +526,7 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
   const omitidas = new Set();   // ids en la papelera: no se vuelven a capturar
 
   let tramo = [];
+  let contar = false;   // tramo que solo cuenta los documentos de cada licitación, sin descargarlos
   if (asistida) {
     if (!pedirTexto) throw new Error('La descarga asistida necesita a alguien que escriba el texto de la imagen.');
     const l = db.prepare('SELECT id, nombre, url_ficha FROM licitaciones WHERE org_id = ? AND id = ?').get(orgId(), asistida);
@@ -530,12 +536,14 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
     resumen.enCola = 0;
     log(`Descarga de adjuntos de ${l.id} con el texto de la imagen`);
   } else if (modoApi) {
+    contar = soloContarAdjuntos();
     const pendientes = pendientesDeAdjuntos();
     tramo = pendientes.slice(0, Math.max(1, Number(s.adjuntosPorTramo) || 8));
     resumen.encontradas = tramo.length;
     resumen.enCola = pendientes.length - tramo.length;
-    if (!tramo.length) { log('No hay adjuntos pendientes: las licitaciones y su estado se actualizan solos por la API.'); return resumen; }
-    log(`Tramo de ${tramo.length} licitación(es) con adjuntos pendientes${resumen.enCola ? ` (quedan ${resumen.enCola} para los próximos tramos)` : ''}`);
+    if (!tramo.length) { log(contar ? 'Todas las licitaciones ya tienen su cantidad de documentos.' : 'No hay adjuntos pendientes: las licitaciones y su estado se actualizan solos por la API.'); return resumen; }
+    log(contar ? `Tramo para contar los documentos de ${tramo.length} licitación(es), sin descargarlos${resumen.enCola ? ` (quedan ${resumen.enCola} para los próximos tramos)` : ''}`
+      : `Tramo de ${tramo.length} licitación(es) con adjuntos pendientes${resumen.enCola ? ` (quedan ${resumen.enCola} para los próximos tramos)` : ''}`);
   }
 
   // Sin "modo sigiloso": los datos que inventaba (tarjeta gráfica, plugins, versión) eran justo lo que delataba al bot
@@ -626,11 +634,16 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
           log('   Adjuntos omitidos: las descargas siguen bloqueadas; quedan pendientes');
           setProceso(lic.id, 'pendiente', MSG_BLOQUEO);
           resumen.pendientes++;
+        } else if (contar && f.tieneAdjuntos) {
+          // Solo contar: se abre la ventana, se anota el total y la licitación sigue pendiente de descarga (extensión)
+          await descargarAdjuntos(context, ficha, lic, log, espera, v => { (resumen.verificaciones ||= []).push(v); }, true);
+          setProceso(lic.id, 'pendiente', null);
+          resumen.contadas = (resumen.contadas || 0) + 1;
         } else {
           let docs = [];
           const anotar = v => { (resumen.verificaciones ||= []).push(v); };
           if (f.tieneAdjuntos) docs = asistida ? await descargarEnZip(context, ficha, lic, log, pedirTexto, anotar) : await descargarAdjuntos(context, ficha, lic, log, espera, anotar);
-          else log('   Sin adjuntos publicados');
+          else { log('   Sin adjuntos publicados'); actualizarLicitacion(lic.id, { adjuntos_total: 0 }); }
           resumen.documentos += docs.length;
 
           const folderUrl = await subirADrive(lic, docs, log);
@@ -659,7 +672,7 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
       } finally {
         await ficha?.close().catch(() => {});
       }
-      if (await presupuesto(lic.id, log)) resumen.conPresupuesto++;
+      if (!contar && await presupuesto(lic.id, log)) resumen.conPresupuesto++;   // contar no trae documentos nuevos
       procesadasAhora.add(lic.id);
       if (!shouldStop()) log(`   ⏳ Pausa de ${(await pausaAleatoria(espera)).toFixed(1)} s antes de la siguiente`);
     }

@@ -362,12 +362,17 @@ function emparejarTodas(log) {
  * que el sitio rechaza no se repite tramo tras tramo dejando a las demás sin turno. Con "solo favoritas",
  * el bot visita Mercado Público únicamente por las que el usuario marcó con ★ (menos visitas, menos bloqueos).
  */
-const modoAdjuntos = () => { const m = getSettings().adjuntosSolo; return ['todas', 'favoritas'].includes(m) ? m : 'ninguna'; };
+// Qué hace el bot con los adjuntos: 'ninguna' (no visita el sitio), 'contar' (abre la ventana de adjuntos solo para
+// anotar cuántos documentos tiene cada licitación; no descarga), 'todas' o 'favoritas' (los descarga).
+const modoAdjuntos = () => { const m = getSettings().adjuntosSolo; return ['todas', 'favoritas', 'contar'].includes(m) ? m : 'ninguna'; };
+export const soloContarAdjuntos = () => modoAdjuntos() === 'contar';
+/** Licitaciones que esperan su tramo del bot. En modo 'contar', las que aún no tienen su total de documentos. */
 export const pendientesDeAdjuntos = () => (modoAdjuntos() === 'ninguna' ? [] : db.prepare(`SELECT id, nombre, url_ficha FROM licitaciones
   WHERE org_id = ? AND papelera_desde IS NULL AND proceso IN ('pendiente', 'error') AND COALESCE(estado_codigo, 5) = 5
-    AND (fecha_cierre IS NULL OR fecha_cierre > ?) AND (? = 0 OR favorita = 1)
+    AND COALESCE(modalidad, 'licitacion') = 'licitacion'
+    AND (fecha_cierre IS NULL OR fecha_cierre > ?) AND (? = 0 OR favorita = 1) AND (? = 0 OR adjuntos_total IS NULL)
   ORDER BY adjuntos_intento IS NOT NULL, adjuntos_intento, fecha_cierre IS NULL, fecha_cierre`)
-  .all(orgId(), ahora(), modoAdjuntos() === 'favoritas' ? 1 : 0));
+  .all(orgId(), ahora(), modoAdjuntos() === 'favoritas' ? 1 : 0, modoAdjuntos() === 'contar' ? 1 : 0));
 
 /* ---------- Seguimiento que ve el usuario ---------- */
 

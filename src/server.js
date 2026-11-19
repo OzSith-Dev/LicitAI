@@ -604,10 +604,12 @@ app.get('/oauth2callback', async (req, res) => {
   try {
     if (req.query.error) throw new Error(String(req.query.error));
     await handleOAuthCallback(String(req.query.code), req.query.state, req.usuario.id);
+    console.log(`[drive] el usuario ${req.usuario.id} conectó su Google Drive`);
     // Lo que este usuario ya había descargado pasa a su Drive
     respaldarEnDrive({ usuarioId: req.usuario.id }).catch(e => console.error('[drive]', e.message));
     res.redirect('/#config?drive=ok');
   } catch (e) {
+    console.error(`[drive] conexión del usuario ${req.usuario?.id} rechazada: ${e.message}`);
     res.redirect('/#config?drive_error=' + encodeURIComponent(e.message));
   }
 });

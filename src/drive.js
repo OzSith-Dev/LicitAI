@@ -81,22 +81,22 @@ export function setRutaDrive(usuarioId, ruta) {
   folderCache.clear();
 }
 
-// Cada autorización lleva un `state` de un solo uso atado al usuario que la pidió: la respuesta de Google solo vale
-// para esa misma sesión (nadie puede hacer que otro usuario conecte un Drive ajeno).
-const estados = new Map();
+// Cada autorización lleva un `state` firmado, atado al usuario que la pidió y con 30 minutos de vigencia: la respuesta
+// de Google solo vale para esa misma sesión (nadie puede hacer que otro usuario conecte un Drive ajeno). Va firmado
+// y no guardado en memoria para que un reinicio del servidor a mitad del trámite no lo invalide.
+const firma = texto => crypto.createHmac('sha256', 'estado-drive:' + getSettings().driveClientSecret).update(texto).digest('hex');
 export function getAuthUrl(usuarioId) {
   const client = oauthClient();
   if (!client) throw new Error('Google Drive aún no está habilitado en el servicio (falta el Client ID y el Client Secret).');
-  const state = crypto.randomBytes(18).toString('hex');
-  for (const [k, v] of estados) if (v.vence < Date.now()) estados.delete(k);
-  estados.set(state, { usuarioId, vence: Date.now() + 15 * 60 * 1000 });
-  return client.generateAuthUrl({ access_type: 'offline', prompt: 'consent', scope: SCOPES, state });
+  const datos = `${usuarioId}.${Date.now() + 30 * 60 * 1000}`;
+  return client.generateAuthUrl({ access_type: 'offline', prompt: 'consent', scope: SCOPES, state: `${datos}.${firma(datos)}` });
 }
 
 export async function handleOAuthCallback(code, state, usuarioId) {
-  const e = estados.get(String(state));
-  estados.delete(String(state));
-  if (!e || e.vence < Date.now() || e.usuarioId !== usuarioId) throw new Error('La autorización venció o no corresponde a tu sesión. Presiona «Conectar con Google» otra vez.');
+  const [u, vence, f] = String(state || '').split('.');
+  const esperada = Buffer.from(firma(`${u}.${vence}`)), recibida = Buffer.from(String(f || ''));
+  const valida = esperada.length === recibida.length && crypto.timingSafeEqual(esperada, recibida);
+  if (!valida || Number(vence) < Date.now() || Number(u) !== usuarioId) throw new Error('La autorización venció o no corresponde a tu sesión. Presiona «Conectar con Google» otra vez.');
   const client = oauthClient();
   const { tokens } = await client.getToken(code);
   client.setCredentials(tokens);

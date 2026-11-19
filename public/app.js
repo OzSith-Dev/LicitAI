@@ -1044,6 +1044,16 @@ function colaSigue() {
   it.estado = 'bajando';
   cola.actual = it;
   window.postMessage({ licitaiApp: true, tipo: 'bajar', id: it.id, url: it.url }, location.origin);
+  // La extensión contesta de inmediato («Abriendo…»). Si no dice nada, quedó desconectada de esta pestaña (pasa al
+  // actualizarla o recargarla en Chrome): se corta aquí en vez de dejar la fila esperando para siempre.
+  clearTimeout(cola.sinRespuesta);
+  cola.sinRespuesta = setTimeout(() => {
+    if (cola.actual !== it || it.texto) return;
+    ext.lista = false;
+    cola.items = [it];   // lo que esperaba queda sin intentar y sin marca de falla
+    it.auto = false;
+    colaFin({ id: it.id, error: 'La extensión no respondió. Recarga esta página (F5) y revisa que la extensión de LicitAI esté activa en Chrome.' });
+  }, 15000);
   renderLicitaciones();
 }
 
@@ -1072,7 +1082,8 @@ function colaFin(m) {
   // Descarga automática que no resultó (o que el usuario detuvo): se anota para no reintentarla sola; queda su botón.
   // Un rechazo de la verificación no es culpa de la licitación: esa se vuelve a intentar tras el descanso.
   const motivo = it.cancelada ? 'La detuviste' : m.error || ((m.fallas || []).length ? `Faltaron ${m.fallas.length} archivo(s)` : '');
-  if (it.auto && motivo && !rechazo) api(`/api/licitaciones/${encodeURIComponent(it.id)}/adjuntos-fallo`, { method: 'POST', body: { motivo } }).catch(() => {});
+  if (motivo && !it.cancelada) api(`/api/licitaciones/${encodeURIComponent(it.id)}/adjuntos-fallo`, { method: 'POST', body: { motivo, anotar: Boolean(it.auto && !rechazo), auto: Boolean(it.auto) } }).catch(() => {});
+  else if (it.auto && it.cancelada) api(`/api/licitaciones/${encodeURIComponent(it.id)}/adjuntos-fallo`, { method: 'POST', body: { motivo, anotar: true, auto: true } }).catch(() => {});
   if (!motivo) autoDescanso(false);
   // Un rechazo de la verificación vacía la cola: seguir visitando solo baja más la puntuación
   if (rechazo) {

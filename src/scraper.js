@@ -310,6 +310,23 @@ const MAX_ZIP_KB = 18000;        // el sitio no deja bajar más de 20.480 KB por
 const INTENTOS_TEXTO = 3;        // veces que se vuelve a pedir el texto si el sitio no lo acepta
 export const OTRA_IMAGEN = '\u0000otra';   // respuesta del usuario cuando la imagen no se lee: se pide una nueva
 
+// Nombres dentro del ZIP de Mercado Público: no vienen marcados como UTF-8 (un «°» o una «ó» llegan como un
+// solo byte) y traen un número de orden delante y los espacios cambiados por «_»: "3-Anexo_N°2_Programa.docx".
+const nombreEnZip = bytes => { try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); } };
+const sinAdornos = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Fila de la tabla de adjuntos que corresponde a un archivo del ZIP (para conservar su nombre original y sus datos). */
+export function filaDelZip(nombre, grupo) {
+  const sinNumero = nombre.replace(/^\d+-/, '');
+  const clave = sinAdornos(sinNumero);
+  const exacta = grupo.find(f => f.nombre === nombre) || grupo.find(f => sinAdornos(f.nombre) === clave) || grupo.find(f => sinAdornos(f.nombre) === sinAdornos(nombre));
+  if (exacta) return exacta;
+  // Si el nombre no calza (caracteres que el sitio reemplazó), vale el número de orden cuando la extensión coincide
+  const n = Number((nombre.match(/^(\d+)-/) || [])[1]);
+  const ext = t => (String(t).match(/\.([a-z0-9]{1,5})$/i) || [])[1]?.toLowerCase();
+  const porOrden = n >= 1 ? grupo[n - 1] : null;
+  return porOrden && ext(porOrden.nombre) === ext(nombre) ? porOrden : null;
+}
+
 /**
  * Baja los adjuntos con "Descargar seleccionados": una sola descarga por grupo en vez de un clic por archivo.
  * Ese botón exige escribir el texto de una imagen; el bot NO lo lee: `pedirTexto(imagenPngBase64, mensaje)`
@@ -401,12 +418,11 @@ export async function descargarEnZip(context, ficha, lic, log, pedirTexto, anota
         const esZip = datos.subarray(0, 2).toString('latin1') === 'PK';
         if (esZip && !(grupo.length === 1 && /\.zip$/i.test(grupo[0].nombre))) {
           // Cada archivo del ZIP se guarda por separado, asociado a su fila de la tabla cuando el nombre coincide
-          const zip = await JSZip.loadAsync(datos);
+          const zip = await JSZip.loadAsync(datos, { decodeFileName: nombreEnZip });
           const dentro = Object.values(zip.files).filter(z => !z.dir);
           for (const z of dentro) {
             const base = z.name.split('/').pop();
-            const fila = grupo.find(f => f.nombre === base) || grupo.find(f => safeName(f.nombre).toLowerCase() === safeName(base).toLowerCase())
-              || { nombre: base, tipo: null, descripcion: null, tamano: null, fecha_subida: null };
+            const fila = filaDelZip(base, grupo) || { nombre: base, tipo: null, descripcion: null, tamano: null, fecha_subida: null };
             const archivo = path.join(dir, safeName(fila.nombre || base));
             fs.writeFileSync(archivo, await z.async('nodebuffer'));
             guardar(fila, archivo);

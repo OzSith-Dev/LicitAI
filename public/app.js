@@ -949,7 +949,8 @@ async function seguirAdjuntos() {
     $('#adj-texto').focus();
   }
   $('#adj-estado').textContent = c ? (c.enviado ? 'Enviando el texto y descargando…' : 'Escribe el texto y pulsa Descargar. Si no lo escribes en 4 minutos, la descarga se cancela.')
-    : s.enCola ? (s.posicionCola > 1 ? 'En espera: el bot está terminando otra tarea.' : 'Avisando al bot…') : ultima || 'Trabajando…';
+    : s.enCola ? (s.posicionCola > 1 ? 'En espera: el bot está terminando otra tarea.' : 'Avisando al bot…')
+      : /Esperando que escribas/.test(ultima) ? 'Cargando la imagen de Mercado Público…' : ultima || 'Trabajando…';
 }
 $('#adj-form').addEventListener('submit', async e => {
   e.preventDefault();

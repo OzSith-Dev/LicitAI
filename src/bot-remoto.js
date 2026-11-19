@@ -123,7 +123,8 @@ async function trabajar({ org, ejecucionId, foto, trabajo }) {
     const n = ++nCaptcha;
     captcha = { n, imagen, mensaje };
     const inicio = Date.now();
-    while (respuesta?.n !== n && !detener && Date.now() - inicio < 4 * 60 * 1000) { await enviarAvance(); await sleep(1000); }
+    // La imagen sale de inmediato (si justo hay un envío en curso, se espera a que termine y se repite)
+    while (respuesta?.n !== n && !detener && Date.now() - inicio < 4 * 60 * 1000) { while (enviando) await sleep(100); await enviarAvance(); await sleep(700); }
     const texto = respuesta?.n === n ? respuesta.texto : null;
     captcha = null;            // la web deja de mostrar la imagen
     await enviarAvance();

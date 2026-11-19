@@ -107,7 +107,7 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
   papelera su carpeta en el Drive de cada usuario que la tenga. Lo que baja el bot no va a ningún Drive (el bot ya no
   usa Drive). La conexión antigua por empresa se traspasa sola al usuario que la hizo. La app de Google (Client ID y
   Secret) sigue siendo una, del propietario. Probado con un Google simulado (`node --import <simulador>`) y dos usuarios;
-  **sin prueba contra Google real**. Para que cualquier cliente conecte su cuenta, la app de Google Cloud debe estar
+  **probado contra Google real el 19-11**: el usuario conectó su Drive y subieron solos los 61 adjuntos en 13 carpetas (falta probar contra Google el borrado de carpetas y una descarga nueva). Para que cualquier cliente conecte su cuenta, la app de Google Cloud debe estar
   publicada (en modo de prueba solo entran los correos anotados como usuarios de prueba).
   Las páginas públicas `/privacidad` y `/terminos` (`public/*.html`, borrador sin revisión legal) existen porque Google
   las exige para publicar la app; el contacto publicado es contacto@omnisoft.cl.

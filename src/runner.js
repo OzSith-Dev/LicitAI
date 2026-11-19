@@ -167,7 +167,6 @@ function finalizar(s, resumen) {
   if (resumen.enCola === undefined && resumen.encontradas > resumen.fichas + resumen.errores) log(`(${resumen.encontradas - resumen.fichas - resumen.errores} ya estaban completas de ejecuciones anteriores)`);
   const v = gestionarVencidas();
   if (v.movidas) log(`🗑 ${v.movidas} licitación(es) vencida(s) pasaron a la papelera`);
-  if (v.borradas) log(`🗑 ${v.borradas} licitación(es) vencida(s) sin ★ se borraron automáticamente`);
   // Tras un rechazo de la verificación conviene dejar pasar un rato: insistir de inmediato la mantiene baja
   if (resumen.bloqueado) setSetting('adjuntosRechazo', ahoraIso());
   if (resumen.bloqueado) log('Aviso: Mercado Público bloqueó la página de adjuntos (verificación anti-bots). Las fichas sí se leyeron; los adjuntos quedan pendientes para una próxima ejecución.');

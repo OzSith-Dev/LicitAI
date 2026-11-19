@@ -11,7 +11,7 @@ import {
 import { conOrg, orgId } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
 import { configIA, probarIA, cuotaIA } from './ia.js';
-import { driveStatus, getAuthUrl, handleOAuthCallback, disconnect, enviarCarpetasAPapelera } from './drive.js';
+import { driveStatus, getAuthUrl, handleOAuthCallback, disconnect, eliminarConDrive, purgarPapelera } from './drive.js';
 import { abrirEnExplorador, precalentarExplorador } from './explorador.js';
 import {
   hayUsuarios, crearUsuario, iniciarSesion, cambiarClave, usuarioDeSesion, ponerCookie, cerrarSesion, exigirSesion, soloAdmin,
@@ -489,7 +489,6 @@ app.put('/api/config', wrap((req, res) => {
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(b.avisosHora || '')) setSetting('avisosHora', b.avisosHora);
   if (b.maxPorKeyword != null) setSetting('maxPorKeyword', Math.min(200, Math.max(1, Number(b.maxPorKeyword) || 20)));
   if (b.reprocesar != null) setSetting('reprocesar', Boolean(b.reprocesar));
-  if (b.autoBorrarVencidas != null) { setSetting('autoBorrarVencidas', Boolean(b.autoBorrarVencidas)); gestionarVencidas(); }
   if (b.sigiloso != null) setSetting('sigiloso', Boolean(b.sigiloso));
   if (b.esperaMin != null || b.esperaMax != null) {
     const s = getSettings();
@@ -559,20 +558,20 @@ app.post('/api/avisos/enviar', soloAdmin, wrap(async (req, res) => res.json(awai
 app.get('/api/busquedas', (req, res) => res.json(listBusquedas()));
 app.delete('/api/busquedas/:kw', soloAdmin, wrap(async (req, res) => {
   if (runState().corriendo) throw new Error('Espera a que termine el bot para eliminar una búsqueda.');
-  const { carpetasDrive, ...r } = eliminarBusqueda(req.params.kw);
-  const drive = await enviarCarpetasAPapelera(carpetasDrive);
-  res.json({ ...r, carpetasDrive: drive.enviadas, erroresDrive: drive.errores.length });
+  const { quitadas, borrar } = eliminarBusqueda(req.params.kw);
+  const r = await eliminarConDrive(borrar);   // con sus carpetas de Google Drive
+  res.json({ quitadas, ...r, erroresDrive: r.pendientes });
 }));
 
 app.get('/api/papelera', (req, res) => { gestionarVencidas(); res.json(listPapelera()); });
 const idsDe = body => (Array.isArray(body?.ids) ? body.ids : []).map(String);
 app.post('/api/papelera/restaurar', (req, res) => res.json({ restauradas: restaurarLicitaciones(idsDe(req.body)) }));
-app.post('/api/papelera/eliminar', soloAdmin, (req, res) => {
-  // Solo se eliminan las que están en la papelera
+app.post('/api/papelera/eliminar', soloAdmin, wrap(async (req, res) => {
+  // Solo se eliminan las que están en la papelera; sus carpetas de Google Drive se van con ellas
   const enPapelera = new Set(listPapelera().map(l => l.id));
   const ids = req.body?.todas ? [...enPapelera] : idsDe(req.body).filter(id => enPapelera.has(id));
-  res.json({ eliminadas: eliminarLicitaciones(ids) });
-});
+  res.json(await eliminarConDrive(ids));
+}));
 
 // --- Diccionario de frases de presupuesto ---
 app.get('/api/diccionario', (req, res) => res.json(listDiccionario()));
@@ -643,8 +642,16 @@ db.prepare("UPDATE ejecuciones SET estado = 'interrumpida' WHERE estado = 'corri
 db.prepare("UPDATE licitaciones SET proceso = 'pendiente' WHERE proceso = 'procesando'").run();
 
 scheduleRuns();
-// Revisa las vencidas de cada empresa al iniciar y cada hora (para que el auto-borrado funcione aunque nadie abra la app)
-const vencidasTodas = () => { for (const o of listOrganizaciones()) conOrg(o.id, () => gestionarVencidas()); };
+// Al iniciar y cada hora, por empresa: las vencidas pasan a la papelera y la papelera elimina lo que cumplió su
+// plazo, en LicitAI y en Google Drive (aunque nadie abra la app; el servidor no está encendido de noche)
+const vencidasTodas = async () => {
+  for (const o of listOrganizaciones()) {
+    try {
+      const r = await conOrg(o.id, () => { gestionarVencidas(); return purgarPapelera(); });
+      if (r.eliminadas || r.pendientes) console.log(`[papelera] org ${o.id}: ${r.eliminadas} eliminada(s), ${r.carpetasDrive} carpeta(s) de Drive, ${r.pendientes} pendiente(s) por Drive`);
+    } catch (e) { console.error('[papelera]', e.message); }
+  }
+};
 vencidasTodas();
 setInterval(vencidasTodas, 60 * 60 * 1000);
 // Pruebas gratis: aviso 3 días antes y paso a "vencida" al terminar (cada hora)

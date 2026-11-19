@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { google } from 'googleapis';
-import { getSettings, setSetting } from './db.js';
-import { conOrg, orgIdOpcional } from './contexto.js';
+import { db, getSettings, setSetting, eliminarLicitaciones, papeleraPorEliminar, marcarEliminacionPendiente } from './db.js';
+import { conOrg, orgId, orgIdOpcional } from './contexto.js';
 
 // drive.file: la app solo ve/crea los archivos y carpetas que ella misma crea.
 const SCOPES = ['https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/userinfo.email'];
@@ -124,17 +124,38 @@ export async function uploadFile(localPath, folderId) {
   return data;
 }
 
-/** Envía carpetas de Drive a la papelera de Drive (con todo su contenido). Devuelve { enviadas, errores }. */
-export async function enviarCarpetasAPapelera(urls) {
+/**
+ * Elimina licitaciones de LicitAI junto con su carpeta de Google Drive, para no dejar archivos huérfanos. La carpeta
+ * va a la papelera de Drive (Google la borra a los 30 días). Primero Drive y después LicitAI: si Drive falla con una
+ * carpeta, esa licitación no se borra; queda en la papelera con la eliminación pendiente y `purgarPapelera` reintenta.
+ * Devuelve { eliminadas, carpetasDrive, pendientes, sinDrive } (sinDrive: tenían carpeta pero Drive está desconectado).
+ */
+export async function eliminarConDrive(ids) {
   const drive = driveApi();
-  const r = { enviadas: 0, errores: [] };
-  if (!drive) return r;
-  for (const url of urls) {
-    const id = String(url).match(/\/folders\/([\w-]+)/)?.[1];
-    if (!id) continue;
-    try { await drive.files.update({ fileId: id, requestBody: { trashed: true } }); r.enviadas++; }
-    catch (e) { r.errores.push(e.message); }
+  const r = { eliminadas: 0, carpetasDrive: 0, pendientes: 0, sinDrive: 0 };
+  const listas = [], fallidas = [];
+  const st = db.prepare('SELECT drive_folder_url FROM licitaciones WHERE org_id = ? AND id = ?');
+  for (const id of ids) {
+    const carpeta = String(st.get(orgId(), id)?.drive_folder_url || '').match(/\/folders\/([\w-]+)/)?.[1];
+    if (!carpeta) { listas.push(id); continue; }
+    if (!drive) { r.sinDrive++; listas.push(id); continue; }
+    try {
+      await drive.files.update({ fileId: carpeta, requestBody: { trashed: true } });
+      r.carpetasDrive++; listas.push(id);
+    } catch (e) {
+      if (Number(e.code ?? e.status) === 404) listas.push(id);   // la carpeta ya no existe en Drive
+      else { fallidas.push(id); console.error(`[drive] no se pudo eliminar la carpeta de ${id}: ${e.message}`); }
+    }
   }
-  folderCache.clear();   // la caché podría apuntar a carpetas que ya están en la papelera
+  if (r.carpetasDrive) folderCache.clear();   // la caché podría apuntar a carpetas que ya están en la papelera
+  marcarEliminacionPendiente(fallidas);
+  r.pendientes = fallidas.length;
+  r.eliminadas = eliminarLicitaciones(listas);
   return r;
+}
+
+/** Vacía de la papelera de la empresa en curso lo que cumplió su plazo (y reintenta lo pendiente), con Drive. */
+export async function purgarPapelera() {
+  const ids = papeleraPorEliminar();
+  return ids.length ? eliminarConDrive(ids) : { eliminadas: 0, carpetasDrive: 0, pendientes: 0, sinDrive: 0 };
 }

@@ -93,6 +93,12 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
 - **Botón «Descargar adjuntos»:** probado contra el simulador y con bot local. Sin prueba real en el servidor;
   mientras la verificación rechace al bot, no llega a mostrar la imagen.
 
+- **Papelera y Google Drive (19-11):** toda licitación de la papelera se elimina sola a los 30 días de llegar (las ★ no);
+  eliminar (a mano, por plazo o al borrar una búsqueda) también manda su carpeta de Drive a la papelera de Drive
+  (`eliminarConDrive`, `purgarPapelera` en `src/drive.js`; corre al iniciar y cada hora). Si Drive falla, la licitación
+  queda con `papelera_motivo = 'eliminar'` y se reintenta. Probado con un Drive simulado sobre una copia; **sin prueba
+  contra Google Drive real** (en producción Drive no está conectado). Lo que baja la extensión no se sube a Drive.
+
 Pendiente de decidir o construir:
 
 - **Extensión de navegador** (`extension/`, `src/extension-api.js`): prototipo hecho el 19-11. En la ventana

@@ -526,12 +526,13 @@ export function listPapelera() {
   return db.prepare(`
     SELECT l.id, l.nombre, l.organismo, l.fecha_cierre, l.favorita, l.papelera_desde, COALESCE(l.papelera_motivo, 'vencida') AS papelera_motivo,
       l.presupuesto_valor, l.presupuesto_moneda, l.drive_folder_url,
+      CAST(julianday(l.papelera_desde, '+' || ? || ' days') - julianday('now', 'localtime') + 0.999 AS INTEGER) AS dias_restantes,
       (SELECT COUNT(*) FROM documentos d WHERE d.org_id = l.org_id AND d.licitacion_id = l.id) AS documentos
     FROM licitaciones l WHERE l.org_id = ? AND papelera_desde IS NOT NULL ORDER BY l.papelera_desde DESC, l.fecha_cierre DESC
-  `).all(orgId());
+  `).all(PAPELERA_DIAS, orgId());
 }
 
-/** Borra licitaciones con sus documentos y la copia local de los adjuntos (no toca Google Drive). */
+/** Borra licitaciones con sus documentos y la copia de los adjuntos en el servidor. Google Drive lo quita `eliminarConDrive` (drive.js). */
 export function eliminarLicitaciones(ids) {
   const O = orgId();
   const base = carpetaAdjuntos(O);
@@ -569,22 +570,33 @@ export function restaurarLicitaciones(ids) {
 }
 
 /**
- * Mueve las vencidas de la empresa en curso a la papelera y, si está activado el auto-borrado, elimina las
- * de la papelera que el usuario no marcó con ★. Las favoritas no se mueven: quedan en el listado para seguir
- * su resultado (cerrada, adjudicada, desierta). Devuelve { movidas, borradas }.
+ * Mueve las vencidas de la empresa en curso a la papelera. Las favoritas no se mueven: quedan en el listado para
+ * seguir su resultado (cerrada, adjudicada, desierta). El borrado lo hace `purgarPapelera` (drive.js), que también
+ * quita las carpetas de Google Drive. Devuelve { movidas }.
  */
 export function gestionarVencidas() {
-  const O = orgId();
   const movidas = Number(db.prepare(`UPDATE licitaciones SET papelera_desde = datetime('now','localtime'), papelera_motivo = 'vencida'
-    WHERE org_id = ? AND papelera_desde IS NULL AND conservar = 0 AND favorita = 0 AND ${VENCIDA}`).run(O).changes);
-  let borradas = 0;
-  if (getSettings().autoBorrarVencidas === 'true') {
-    // El auto-borrado aplica solo a las vencidas; las quitadas a mano esperan la decisión del usuario
-    const ids = db.prepare(`SELECT id FROM licitaciones WHERE org_id = ? AND papelera_desde IS NOT NULL AND favorita = 0
-      AND COALESCE(papelera_motivo, 'vencida') = 'vencida'`).all(O).map(r => r.id);
-    borradas = eliminarLicitaciones(ids);
-  }
-  return { movidas, borradas };
+    WHERE org_id = ? AND papelera_desde IS NULL AND conservar = 0 AND favorita = 0 AND ${VENCIDA}`).run(orgId()).changes);
+  return { movidas };
+}
+
+/** Días que una licitación espera en la papelera antes de eliminarse sola (de LicitAI y de Google Drive). */
+export const PAPELERA_DIAS = 30;
+
+/**
+ * Licitaciones de la papelera que ya toca eliminar: las que cumplieron el plazo (las ★ no se eliminan solas) y las
+ * que quedaron con la eliminación pendiente porque Google Drive falló en el intento anterior.
+ */
+export function papeleraPorEliminar() {
+  return db.prepare(`SELECT id FROM licitaciones WHERE org_id = ? AND papelera_desde IS NOT NULL
+    AND (papelera_motivo = 'eliminar' OR (favorita = 0 AND papelera_desde <= datetime('now', 'localtime', '-${PAPELERA_DIAS} days')))`).all(orgId()).map(r => r.id);
+}
+
+/** Deja licitaciones en la papelera con la eliminación pendiente (se reintenta sola), sin palabras clave. */
+export function marcarEliminacionPendiente(ids) {
+  const st = db.prepare(`UPDATE licitaciones SET papelera_desde = COALESCE(papelera_desde, datetime('now','localtime')), papelera_motivo = 'eliminar'
+    WHERE org_id = ? AND id = ?`);
+  for (const id of ids) st.run(orgId(), id);
 }
 
 /* ---------- Búsquedas (pestañas por palabra clave) ---------- */
@@ -626,26 +638,23 @@ export function listBusquedas() {
 }
 
 /**
- * Elimina la búsqueda: quita la palabra de la configuración y de cada licitación; las licitaciones que
- * solo pertenecían a esta búsqueda se borran junto con sus adjuntos locales. Devuelve { eliminadas, quitadas,
- * carpetasDrive } (las URL de sus carpetas en Drive, para enviarlas a la papelera de Drive).
+ * Elimina la búsqueda: quita la palabra de la configuración y de cada licitación. Devuelve { quitadas, borrar }:
+ * `borrar` son las licitaciones que solo pertenecían a esta búsqueda; quien llama las elimina con
+ * `eliminarConDrive` (drive.js), que también quita sus carpetas de Google Drive.
  */
 export function eliminarBusqueda(keyword) {
   const O = orgId();
-  const lics = db.prepare(`SELECT id, keywords, drive_folder_url FROM licitaciones WHERE org_id = ? AND ${conKeyword}`).all(O, keyword);
+  const lics = db.prepare(`SELECT id, keywords FROM licitaciones WHERE org_id = ? AND ${conKeyword}`).all(O, keyword);
   const borrar = [];
-  const carpetasDrive = lics.filter(l => l.drive_folder_url && l.keywords.split('|').filter(k => k && k !== keyword).length === 0)
-    .map(l => l.drive_folder_url);
   let quitadas = 0;
   for (const l of lics) {
     const resto = l.keywords.split('|').filter(k => k && k !== keyword);
-    if (resto.length) { db.prepare('UPDATE licitaciones SET keywords = ? WHERE org_id = ? AND id = ?').run(resto.join('|'), O, l.id); quitadas++; }
-    else borrar.push(l.id);
+    db.prepare('UPDATE licitaciones SET keywords = ? WHERE org_id = ? AND id = ?').run(resto.join('|'), O, l.id);
+    if (resto.length) quitadas++; else borrar.push(l.id);
   }
-  const eliminadas = eliminarLicitaciones(borrar);
   setSetting('keywords', JSON.stringify(getKeywords().filter(k => k !== keyword)));
   db.prepare('DELETE FROM busquedas WHERE org_id = ? AND keyword = ?').run(O, keyword);
-  return { eliminadas, quitadas, carpetasDrive };
+  return { quitadas, borrar };
 }
 
 /* ---------- Ejecuciones del bot ---------- */

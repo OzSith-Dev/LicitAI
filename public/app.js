@@ -304,7 +304,7 @@ async function borrarBusqueda(kw) {
     html: `<p>Una vez eliminada <b>no se puede recuperar</b>.</p>
       <ul>
         <li>Se quitará «${esc(kw)}» de las palabras clave del buscador.</li>
-        ${b.exclusivas ? `<li>Se borrarán <b>${b.exclusivas} licitaci${b.exclusivas === 1 ? 'ón' : 'ones'}</b> encontradas solo por esta búsqueda, con sus adjuntos descargados en este equipo${b.favoritasExclusivas ? ` (<b>${b.favoritasExclusivas} con ★</b>)` : ''}.</li>` : ''}
+        ${b.exclusivas ? `<li>Se borrarán <b>${b.exclusivas} licitaci${b.exclusivas === 1 ? 'ón' : 'ones'}</b> encontradas solo por esta búsqueda, con sus adjuntos guardados en LicitAI${b.favoritasExclusivas ? ` (<b>${b.favoritasExclusivas} con ★</b>)` : ''}.</li>` : ''}
         ${compartidas ? `<li>${compartidas} licitaci${compartidas === 1 ? 'ón' : 'ones'} que también encontró otra búsqueda se conservan.</li>` : ''}
       </ul>
       ${b.carpetasDrive ? `<div class="dlg-drive">
@@ -319,7 +319,8 @@ async function borrarBusqueda(kw) {
     const r = await api(`/api/busquedas/${encodeURIComponent(kw)}`, { method: 'DELETE' });
     if (tabActiva === kw) elegirTab('', false);
     flash(`Búsqueda «${kw}» eliminada${r.eliminadas ? `: ${r.eliminadas} licitaciones borradas` : ''}${r.carpetasDrive ? ` y ${r.carpetasDrive} carpetas de Drive enviadas a la papelera` : ''}.`
-      + (r.erroresDrive ? ` ${r.erroresDrive} carpetas de Drive no se pudieron eliminar.` : ''), Boolean(r.erroresDrive));
+      + (r.erroresDrive ? ` ${r.erroresDrive} quedaron en la papelera con la eliminación pendiente porque Google Drive no respondió; se reintenta sola.` : '')
+      + (r.sinDrive ? ` ${r.sinDrive} tenían carpeta en Google Drive, pero Drive está desconectado: esa carpeta no se pudo quitar.` : ''), Boolean(r.erroresDrive || r.sinDrive));
     await loadLicitaciones({ forzar: true });
   } catch (err) { flash(err.message, true); }
 }
@@ -1379,7 +1380,6 @@ async function loadConfig() {
   pintarHorario('hs', c.horarioServidor);
   $('#hs-resumen').textContent = `Servidor encendido de ${c.horarioServidor.desde} a ${c.horarioServidor.hasta}. Los tramos automáticos se cuentan desde la última ejecución y se retoman al encender.`;
   $('#c-reprocesar').checked = c.reprocesar;
-  $('#c-auto-borrar').checked = c.autoBorrarVencidas;
   $('#c-espera-min').value = c.esperaMin;
   $('#c-espera-max').value = c.esperaMax;
   $('#c-client-id').value = c.driveClientId;
@@ -1479,11 +1479,6 @@ async function guardarHorario(campo, pre) {
 $('#btn-save-horario-bot').addEventListener('click', () => guardarHorario('horarioBot', 'hb'));
 $('#btn-save-horario-servidor').addEventListener('click', () => guardarHorario('horarioServidor', 'hs'));
 
-$('#btn-save-vencidas').addEventListener('click', async () => {
-  await api('/api/config', { method: 'PUT', body: { autoBorrarVencidas: $('#c-auto-borrar').checked } });
-  flash($('#c-auto-borrar').checked ? 'Auto-borrado activado: las vencidas sin ★ se borrarán solas.' : 'Auto-borrado desactivado.');
-  loadPapeleraResumen();
-});
 
 async function saveDrive() {
   await api('/api/config', {
@@ -1658,7 +1653,9 @@ $('#btn-recalc-todos').addEventListener('click', async () => {
 
 /* ---------- Papelera ---------- */
 let papelera = [];
-const MOTIVO_PAP = { vencida: ['Vencida', 'warn'], manual: ['Quitada', 'info'], filtro: ['Fuera de filtros', 'info'] };
+const MOTIVO_PAP = { vencida: ['Vencida', 'warn'], manual: ['Quitada', 'info'], filtro: ['Fuera de filtros', 'info'], eliminar: ['Eliminación pendiente', 'danger'] };
+// Cuándo se elimina sola una licitación de la papelera (a los 30 días de llegar; las ★ no se eliminan solas)
+const plazoPapelera = l => l.papelera_motivo === 'eliminar' ? 'se reintenta sola: Google Drive no respondió' : l.favorita ? 'con ★: no se elimina sola' : l.dias_restantes <= 0 ? 'se elimina hoy' : `se elimina en ${l.dias_restantes} día${l.dias_restantes === 1 ? '' : 's'}`;
 
 function pintarResumenPapelera() {
   const n = papelera.length;
@@ -1668,10 +1665,10 @@ function pintarResumenPapelera() {
   $('#papelera-count').classList.toggle('cero', n === 0);
   $('#papelera-count').textContent = n;
   $('#pap-total').textContent = n;
-  // El aviso del panel principal es para las vencidas, que esperan aprobación de borrado
+  // El aviso del panel principal es para las vencidas: se eliminan solas al cumplir su plazo
   $('#aviso-papelera').hidden = vencidas.length === 0;
   $('#aviso-papelera-texto').textContent = vencidas.length === 0 ? '' :
-    `🗑 ${vencidas.length === 1 ? '1 licitación vencida' : `${vencidas.length} licitaciones vencidas`} en la papelera${fav ? ` (${fav} con ★)` : ''}. ${vencidas.length === 1 ? 'Revísala' : 'Revísalas'} y aprueba su borrado.`;
+    `🗑 ${vencidas.length === 1 ? '1 licitación vencida' : `${vencidas.length} licitaciones vencidas`} en la papelera${fav ? ` (${fav} con ★)` : ''}. Se eliminan solas a los 30 días de llegar; restaura antes las que quieras conservar.`;
 }
 async function loadPapeleraResumen() {
   try { papelera = await api('/api/papelera'); pintarResumenPapelera(); } catch { /* sin conexión momentánea */ }
@@ -1683,7 +1680,7 @@ async function loadPapelera() {
   pintarResumenPapelera();
   $('#pap-todas').checked = false;
   $('#pap-hint').textContent = papelera.length
-    ? 'Restaurar devuelve la licitación al listado. Eliminar definitivamente la borra de la app junto con su copia local de los adjuntos (los archivos en Google Drive se conservan). Mientras estén aquí, las nuevas búsquedas las omiten.'
+    ? 'Restaurar devuelve la licitación al listado. La papelera se vacía sola: cada licitación se elimina a los 30 días de haber llegado (las ★ no). Eliminar borra la licitación, sus adjuntos en LicitAI y su carpeta de Google Drive. Mientras estén aquí, las nuevas búsquedas las omiten.'
     : '';
   $('#tabla-papelera tbody').innerHTML = papelera.map(l => {
     const [mot, motCls] = MOTIVO_PAP[l.papelera_motivo] || MOTIVO_PAP.vencida;
@@ -1694,7 +1691,7 @@ async function loadPapelera() {
     <td>${esc(fmtFecha(l.fecha_cierre))}</td>
     <td>${l.presupuesto_valor != null ? esc(fmtMonto(l.presupuesto_valor, l.presupuesto_moneda)) : '—'}</td>
     <td>${l.documentos}</td>
-    <td>${esc(fmtFecha(l.papelera_desde?.replace(' ', 'T')))}</td>
+    <td>${esc(fmtFecha(l.papelera_desde?.replace(' ', 'T')))}<div class="org">${plazoPapelera(l)}</div></td>
     <td class="pap-acc">
       <button type="button" class="accion" style="--c:var(--accion)" data-pap="restaurar" title="Restaurar al listado">${ICO_RESTAURAR}<span>Restaurar</span></button>
       <button type="button" class="accion" style="--c:#d64035" data-pap="eliminar" title="Eliminar definitivamente">${ICO_BORRAR}<span>Eliminar</span></button>
@@ -1741,16 +1738,19 @@ async function restaurarPapelera(ids) {
 async function eliminarPapelera(ids, todas = false) {
   const lista = todas ? papelera : papelera.filter(l => ids.includes(l.id));
   const fav = lista.filter(l => l.favorita).length;
+  const conDrive = lista.filter(l => l.drive_folder_url).length;
   const ok = await confirmar({
     titulo: todas ? '¿Vaciar la papelera?' : lista.length === 1 ? `¿Eliminar definitivamente ${lista[0].id}?` : `¿Eliminar definitivamente ${lista.length} licitaciones?`,
     html: `<p>Esta acción <b>no se puede deshacer</b>.</p>
-      <ul><li>Se borrarán ${lista.length} licitación(es) de la app${fav ? ` (<b>${fav} con ★</b>)` : ''}, junto con la copia local de sus adjuntos.</li>
-      <li>Los archivos subidos a Google Drive se conservan.</li></ul>`,
+      <ul><li>Se borrarán ${lista.length} licitación(es) de la app${fav ? ` (<b>${fav} con ★</b>)` : ''}, junto con sus adjuntos guardados en LicitAI.</li>
+      ${conDrive ? `<li>También se eliminarán <b>${conDrive} carpeta${conDrive === 1 ? '' : 's'} de Google Drive</b> con sus documentos; quedan en la papelera de Drive, que Google vacía a los 30 días.</li>` : ''}</ul>`,
     aceptar: todas ? `Vaciar papelera (${lista.length})` : `Eliminar definitivamente (${lista.length})`,
   });
   if (!ok) return;
   const r = await api('/api/papelera/eliminar', { method: 'POST', body: todas ? { todas: true } : { ids } });
-  flash(`${r.eliminadas} licitación(es) eliminada(s) definitivamente.`);
+  flash(`${r.eliminadas} licitación(es) eliminada(s) definitivamente${r.carpetasDrive ? `, con ${r.carpetasDrive} carpeta(s) de Google Drive` : ''}.`
+    + (r.pendientes ? ` ${r.pendientes} quedaron con la eliminación pendiente porque Google Drive no respondió; se reintenta sola.` : '')
+    + (r.sinDrive ? ` ${r.sinDrive} tenían carpeta en Google Drive, pero Drive está desconectado: esa carpeta no se pudo quitar.` : ''), Boolean(r.pendientes || r.sinDrive));
   loadPapelera();
 }
 $('#btn-pap-restaurar').addEventListener('click', () => restaurarPapelera(seleccionPapelera()));

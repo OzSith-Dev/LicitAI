@@ -67,7 +67,7 @@ Idioma del producto, del código (nombres, comentarios, commits) y de la convers
 - Los datos de la API traen nombres, correos y teléfonos de funcionarios: se guardan sin correos ni teléfonos y no
   se usan para contacto comercial.
 
-## Estado y pendientes (al 19-11-2026, commit `ab59a3c`)
+## Estado y pendientes (al 19-11-2026, commit `7ca9ec7`)
 
 Hecho y en producción:
 

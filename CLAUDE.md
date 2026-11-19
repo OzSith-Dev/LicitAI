@@ -67,7 +67,7 @@ Idioma del producto, del código (nombres, comentarios, commits) y de la convers
 - Los datos de la API traen nombres, correos y teléfonos de funcionarios: se guardan sin correos ni teléfonos y no
   se usan para contacto comercial.
 
-## Estado y pendientes (al 19-11-2026, commit `8469604`)
+## Estado y pendientes (al 19-11-2026, commit `051dbc4`)
 
 Hecho y en producción:
 
@@ -109,6 +109,8 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
   Secret) sigue siendo una, del propietario. Probado con un Google simulado (`node --import <simulador>`) y dos usuarios;
   **sin prueba contra Google real**. Para que cualquier cliente conecte su cuenta, la app de Google Cloud debe estar
   publicada (en modo de prueba solo entran los correos anotados como usuarios de prueba).
+  Las páginas públicas `/privacidad` y `/terminos` (`public/*.html`, borrador sin revisión legal) existen porque Google
+  las exige para publicar la app; el contacto publicado es contacto@omnisoft.cl.
 
 - **Total de documentos por licitación (19-11):** no existe en ninguna fuente pública (la API no lo trae; OCDS responde
   «Unable to connect to the remote server»; la ficha pública no lista los adjuntos y su sección 4 acertó el total en 1

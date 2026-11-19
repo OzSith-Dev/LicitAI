@@ -270,6 +270,7 @@ async function descargarAdjuntos(context, ficha, lic, log, espera, anotarVerific
       });
     });
     log(`   ${filas.length} adjunto(s) encontrados`);
+    actualizarLicitacion(lic.id, { adjuntos_total: filas.length });
 
     const dir = path.join(carpetaAdjuntos(), safeName(lic.id));
     fs.mkdirSync(dir, { recursive: true });
@@ -357,6 +358,7 @@ export async function descargarEnZip(context, ficha, lic, log, pedirTexto, anota
     });
     const filas = await leerFilas();
     log(`   ${filas.length} adjunto(s) encontrados`);
+    actualizarLicitacion(lic.id, { adjuntos_total: filas.length });
     if (!filas.length) return [];
     const kb = f => Number(String(f.tamano).replace(/\D/g, '')) || 0;
     const dir = path.join(carpetaAdjuntos(), safeName(lic.id));

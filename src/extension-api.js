@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { db, carpetaAdjuntos, getLicitacion, upsertDocumento, setProceso, getOrganizacion } from './db.js';
+import { db, carpetaAdjuntos, getLicitacion, upsertDocumento, setProceso, getOrganizacion, actualizarLicitacion } from './db.js';
 import { conOrg } from './contexto.js';
 import { actualizarPresupuesto } from './presupuesto.js';
 import { APP_NOMBRE } from './marca.js';
@@ -67,6 +67,14 @@ export function montarApiExtension(app) {
     if (!l) return res.json({ enListado: false, documentos: [] });
     res.json({ enListado: true, nombre: l.nombre, enPapelera: Boolean(l.papelera_desde),
       documentos: l.documentos.filter(d => d.local_path && fs.existsSync(d.local_path)).map(d => d.nombre) });
+  });
+
+  // La extensión vio la lista de adjuntos: cuántos archivos tiene publicados la licitación
+  r.post('/licitaciones/:id/total/:n', (req, res) => {
+    const n = Number(req.params.n);
+    if (!getLicitacion(req.params.id) || !Number.isInteger(n) || n < 0 || n > 500) return res.json({ ok: false });
+    actualizarLicitacion(req.params.id, { adjuntos_total: n });
+    res.json({ ok: true });
   });
 
   // Un adjunto: el contenido va en el cuerpo y sus datos (nombre, tipo, etc.) en la dirección

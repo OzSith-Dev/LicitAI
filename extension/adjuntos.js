@@ -32,6 +32,7 @@
   if (info.url) { $('.lai-abrir').href = info.url; $('.lai-abrir').hidden = false; }
   if (!info.datos.enListado) return salir('Esta licitación no está en tu listado de LicitAI. Agrégala con una palabra clave y vuelve a abrir esta ventana.', 'mal');
 
+  pedir({ tipo: 'api', ruta: `/licitaciones/${encodeURIComponent(id)}/total/${filas.length}`, metodo: 'POST' });   // LicitAI muestra cuántos adjuntos hay
   const ya = new Set(info.datos.documentos);
   const faltan = filas.filter(f => !ya.has(f.nombre));
   if (!faltan.length) return salir(`Los ${filas.length} adjuntos ya están en LicitAI.`, 'bien');

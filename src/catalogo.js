@@ -293,6 +293,7 @@ export function emparejarEmpresa() {
           ag ? null : d.Comprador?.NombreUsuario || null, ag ? URL_FICHA_CA + encodeURIComponent(codigo) : URL_FICHA + encodeURIComponent(codigo),
           kw, JSON.stringify(ag ? fichaCompraAgil(d) : fichaDesdeApi(d)), ag ? 'no_aplica' : 'pendiente', ag ? 'compra_agil' : 'licitacion');
       nuevas++;
+      if (ag && Array.isArray(d.documentos)) db.prepare('UPDATE licitaciones SET adjuntos_total = ? WHERE org_id = ? AND id = ?').run(d.documentos.length, O, codigo);
       db.prepare("INSERT OR IGNORE INTO avisos (org_id, licitacion_id, tipo, detalle) VALUES (?, ?, 'nueva', '')").run(O, codigo);
       // Presupuesto: en Compra Ágil el monto disponible lo informa el comprador y es el dato definitivo
       if (ag && c.monto_estimado > 0) {

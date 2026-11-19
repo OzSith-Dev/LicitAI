@@ -100,8 +100,8 @@ function guardarDetalle(d) {
     .run(d.descripcion ?? null, JSON.stringify({ ...d, proveedores_cotizando: undefined }), estado === 8 ? JSON.stringify(resultado(d)) : null, local(new Date()), codigo);
   propagar(codigo);
   // La ficha y la descripción llegan a las empresas que la tienen (sin tocar lo que el usuario corrigió)
-  db.prepare("UPDATE licitaciones SET descripcion = ?, detalle_json = ? WHERE id = ? AND modalidad = 'compra_agil'")
-    .run(d.descripcion ?? null, JSON.stringify(fichaCompraAgil(d)), codigo);
+  db.prepare("UPDATE licitaciones SET descripcion = ?, detalle_json = ?, adjuntos_total = ? WHERE id = ? AND modalidad = 'compra_agil'")
+    .run(d.descripcion ?? null, JSON.stringify(fichaCompraAgil(d)), Array.isArray(d.documentos) ? d.documentos.length : null, codigo);
 }
 
 /**

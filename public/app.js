@@ -669,6 +669,17 @@ function detalleHtml(l) {
   </div>`;
 }
 
+// Contador de documentos de la fila: "3/8 docs" cuando se sabe cuántos hay publicados en Mercado Público.
+// De una licitación eso se sabe recién al abrir su ventana de adjuntos (la API no lo informa); de una Compra
+// Ágil lo entrega la API, pero sus archivos se ven en Mercado Público.
+function docsFila(l, conDocs) {
+  const total = l.adjuntos_total ?? (l.documentos.length || null);
+  if (esAgil(l)) return total == null ? '' : `<small class="docs-prog" title="Documentos publicados en Mercado Público para esta Compra Ágil">${total} doc${total === 1 ? '' : 's'} en Mercado Público</small>`;
+  if (total == null) return '<small class="docs-prog" title="Mercado Público no informa cuántos adjuntos tiene una licitación hasta que se abre su ventana de adjuntos. Se sabrá al descargarlos.">cantidad por conocer</small>';
+  const falta = Math.max(0, total - conDocs);
+  return `<small class="docs-prog" title="${conDocs} de ${total} documentos descargados${falta ? `; faltan ${falta}` : ''}"><span class="prog ${total && conDocs >= total ? 'lleno' : ''}"><i style="width:${total ? Math.min(100, Math.round(conDocs / total * 100)) : 0}%"></i></span>${conDocs}/${total} docs${falta && puedeBajar(l) ? ` · ${falta} por bajar` : ''}</small>`;
+}
+
 function fila(l) {
   const mp = estadoMp(l);
   // Si Mercado Público ya informó otro estado (adjudicada, desierta…), ese reemplaza a la cuenta regresiva
@@ -701,7 +712,7 @@ function fila(l) {
       <div class="col-pub">${pubInfo(l.fecha_publicacion)}</div>
       <div class="col-cierre"><span class="pill ${c.cls}" title="${esc(c.txt)}">${ICO_RELOJ_P}${esc(c.corto)}</span><small title="${esc(fmtFecha(l.fecha_cierre))}">${esc(fmtCorta(l.fecha_cierre))}</small></div>
       <div class="col-estado"><span class="pill ${pCls}" title="${esc(pTit)}"><svg viewBox="0 0 20 20" aria-hidden="true">${ICO_PROCESO[pCls] ?? ''}</svg>${esc(pTxt)}</span>
-        ${l.proceso === 'no_aplica' ? '' : `<small class="docs-prog" title="${conDocs} de ${l.documentos.length} documentos descargados"><span class="prog ${l.documentos.length && conDocs === l.documentos.length ? 'lleno' : ''}"><i style="width:${l.documentos.length ? Math.round(conDocs / l.documentos.length * 100) : 0}%"></i></span>${conDocs}/${l.documentos.length} docs</small>`}
+        ${docsFila(l, conDocs)}
         ${puedeBajar(l) ? `<button type="button" class="btn-bajar" data-act="bajar" title="Baja todos los adjuntos de una vez; Mercado Público pide escribir el texto de una imagen">Descargar adjuntos</button>
           ${l.url_ficha ? `<a class="lnk-ext" href="${esc(l.url_ficha.replace(/^http:/, 'https:'))}" target="_blank" rel="noopener" data-act="ext" title="Abre la ficha en Mercado Público. Con la extensión de LicitAI instalada, ahí aparece el botón para enviar los adjuntos desde tu navegador">con la extensión ↗</a>` : ''}` : ''}</div>
       <button type="button" class="fila-del" data-act="del" title="Enviar a la papelera" aria-label="Enviar ${esc(l.id)} a la papelera"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l1 12h8l1-12M8.5 9v5.5M11.5 9v5.5"/></svg></button>

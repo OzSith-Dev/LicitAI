@@ -68,7 +68,7 @@ La carpeta [`extension/`](extension/) es una extensión de Chrome (también sirv
 3. Ícono de LicitAI → dirección del sitio y clave → «Guardar y probar».
 4. En Mercado Público: abrir una licitación del listado → «Ver adjuntos» → botón del panel.
 
-Con la extensión instalada, el botón **Descargar adjuntos** de LicitAI la usa como puente: abre la ficha en una pestaña en segundo plano, pasa a la lista de adjuntos, envía los archivos y cierra la pestaña; el avance se ve en LicitAI. Sin extensión, ese botón usa el bot con el texto de la imagen.
+Con la extensión instalada, el botón **Descargar adjuntos** de LicitAI la usa como puente: abre la ficha en una pestaña en segundo plano, pasa a la lista de adjuntos, envía los archivos y cierra la pestaña; el avance se ve en LicitAI. El bot ya no baja adjuntos por defecto (Buscador → Alcance → «El bot baja adjuntos de: Ninguna»); sin extensión, el botón avisa que hay que instalarla. Quien prefiera el bot puede volver a activarlo ahí mismo.
 
 Límites actuales: la licitación debe estar ya en el listado de la empresa; solo licitaciones (Compra Ágil usa otro sitio); se instala a mano (aún no está en la tienda de Chrome).
 

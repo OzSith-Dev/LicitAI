@@ -280,12 +280,14 @@ app.get('/api/licitaciones', (req, res) => {
   const seguimiento = seguimientoDe(lista.map(l => l.id));   // cambios de estado y resultado, según la API
   // Con la API: cuáles esperan su tramo del bot (el resto de las pendientes no tendrá adjuntos, p. ej. sin ★)
   const enCola = apiConfigurada() ? new Set(pendientesDeAdjuntos().map(p => p.id)) : null;
-  const soloFavoritas = getSettings().adjuntosSolo === 'favoritas';
+  const modoAdj = ['todas', 'favoritas'].includes(getSettings().adjuntosSolo) ? getSettings().adjuntosSolo : 'ninguna';
+  const soloFavoritas = modoAdj === 'favoritas';
   const lics = lista.map(l => ({
     ...l,
     seguimiento: seguimiento[l.id] || null,
     adjuntos_cola: enCola ? enCola.has(l.id) : null,
     adjuntos_solo_favoritas: soloFavoritas,
+    adjuntos_con_extension: modoAdj === 'ninguna',
     documentos: l.documentos.map(d => ({
       ...d,
       local_url: d.local_path ? '/adjuntos/' + path.relative(DOWNLOADS_DIR, d.local_path).split(path.sep).map(encodeURIComponent).join('/') : null,
@@ -415,7 +417,7 @@ app.get('/api/config', (req, res) => {
     sigiloso: s.sigiloso !== 'false',
     intervaloMin: Number(s.intervaloMin) || 0,
     adjuntosPorTramo: Number(s.adjuntosPorTramo) || 8,
-    adjuntosSolo: s.adjuntosSolo === 'favoritas' ? 'favoritas' : 'todas',
+    adjuntosSolo: ['todas', 'favoritas'].includes(s.adjuntosSolo) ? s.adjuntosSolo : 'ninguna',
     navegador: s.navegador === 'completo' ? 'completo' : 'reducido',
     perfilNavegador: s.perfilNavegador === 'true',
     // Filtros de la búsqueda: palabras que descartan, regiones y tamaños (vacío = sin filtro)
@@ -495,7 +497,7 @@ app.put('/api/config', wrap((req, res) => {
   // Tramos del bot de la empresa: cada cuántos minutos trabaja (0 = solo manual) y cuántas licitaciones por tramo
   if (b.intervaloMin != null) { const m = Math.round(Number(b.intervaloMin) || 0); setSetting('intervaloMin', m <= 0 ? 0 : Math.min(1440, Math.max(10, m))); }
   if (b.adjuntosPorTramo != null) setSetting('adjuntosPorTramo', Math.min(30, Math.max(1, Math.round(Number(b.adjuntosPorTramo) || 8))));
-  if (b.adjuntosSolo === 'todas' || b.adjuntosSolo === 'favoritas') setSetting('adjuntosSolo', b.adjuntosSolo);
+  if (['ninguna', 'todas', 'favoritas'].includes(b.adjuntosSolo)) setSetting('adjuntosSolo', b.adjuntosSolo);
   if (b.navegador === 'reducido' || b.navegador === 'completo') setSetting('navegador', b.navegador);
   if (b.perfilNavegador != null) setSetting('perfilNavegador', Boolean(b.perfilNavegador));
   // API de Mercado Público (servicio)
@@ -614,6 +616,8 @@ app.post('/api/licitaciones/:id/adjuntos', wrap((req, res) => {
   const l = getLicitacion(req.params.id);
   if (!l) throw new Error('Licitación no encontrada.');
   if (l.modalidad === 'compra_agil') throw new Error('Los documentos de una Compra Ágil se ven en Mercado Público.');
+  // Con los adjuntos a cargo de la extensión, el bot no los baja: este camino queda solo para quien lo activó
+  if (!['todas', 'favoritas'].includes(getSettings().adjuntosSolo)) throw new Error('Los adjuntos se bajan con la extensión de LicitAI. Instálala y conéctala en este navegador: Configuración → Extensión de navegador.');
   const descanso = descansoAdjuntos();
   if (descanso > 0) throw new Error(`Mercado Público rechazó al bot hace poco. Vuelve a intentarlo en unos ${descanso} minuto(s): insistir antes baja más su puntuación.`);
   startRun('con texto de imagen', { asistida: l.id }).catch(() => {});

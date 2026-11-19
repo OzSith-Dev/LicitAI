@@ -81,7 +81,9 @@ export function actualizarAhora() {
     startRun('manual').catch(() => {});
     s.log.unshift(...lineas, `[${hora()}] El bot bajará los adjuntos de ${pendientes} licitación(es) pendiente(s), por tramos.`);
   } else {
-    nota(getSettings().adjuntosSolo === 'favoritas'
+    nota(!['todas', 'favoritas'].includes(getSettings().adjuntosSolo)
+      ? 'Los adjuntos se bajan con la extensión de navegador («Descargar adjuntos» en cada licitación); el bot no visita Mercado Público.'
+      : getSettings().adjuntosSolo === 'favoritas'
       ? 'El bot no tiene adjuntos que bajar: está configurado para bajar solo los de las licitaciones que marques con ★.'
       : 'El bot no tiene adjuntos pendientes que bajar.');
     Object.assign(s, { log: lineas, resumen: null, progreso: null, inicio: null });

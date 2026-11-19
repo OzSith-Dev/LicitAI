@@ -267,7 +267,8 @@ const DEFAULTS = {
   adjuntosPorTramo: '8',      // licitaciones cuyos adjuntos baja el bot en cada tramo
   navegador: 'reducido',      // reducido | completo: qué navegador usa el bot para los adjuntos
   perfilNavegador: 'false',   // el bot conserva sus cookies entre visitas (perfil persistente)
-  adjuntosSolo: 'todas',      // todas | favoritas: de cuáles baja adjuntos el bot (con la API)
+  adjuntosSolo: 'ninguna',    // ninguna | todas | favoritas: de cuáles baja adjuntos el bot. Por defecto ninguna:
+                              // los adjuntos se bajan con la extensión de navegador, desde el equipo del usuario
   excluir: '[]',              // palabras o frases que descartan una licitación
   regiones: '[]',             // claves de región (vacío = todo el país)
   tipos: '[]',                // tamaños de licitación: L1, LE, LP, LQ, LR, otros (vacío = todos)

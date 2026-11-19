@@ -681,7 +681,8 @@ function fila(l) {
     [pTxt, pCls] = l.adjuntos_cola ? ['En cola', 'info'] : ['Sin adjuntos', ''];
     pTit = l.adjuntos_cola ? 'El bot bajará sus adjuntos en un próximo tramo'
       : mp ? 'Ya no está publicada: el bot no baja sus adjuntos'
-        : l.adjuntos_solo_favoritas ? 'Márcala con ★ para que el bot baje sus adjuntos' : 'Sin adjuntos descargados';
+        : l.adjuntos_con_extension ? 'Pulsa «Descargar adjuntos»: los baja tu navegador con la extensión de LicitAI'
+          : l.adjuntos_solo_favoritas ? 'Márcala con ★ para que el bot baje sus adjuntos' : 'Sin adjuntos descargados';
   }
   // Estado en Mercado Público, siempre a la vista (lo actualiza la API)
   const mpPill = l.estado_codigo ? `<span class="pill mp ${mp ? mp[1] : 'ok'}" title="Estado en Mercado Público${l.estado_desde && mp ? ` desde el ${fmtCorta(l.estado_desde.replace(' ', 'T'))}` : ''}">${esc(mp ? mp[0] : 'Publicada')}</span>` : '';
@@ -1222,7 +1223,7 @@ async function loadConfig() {
           : `Se avisa a ${a.destinatarios.join(', ')}. ${a.pendientes} novedad(es) por enviar${a.ultimo ? ` · último correo: ${new Date(a.ultimo).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}` : ''}.`;
   }
   $('#api-modo').hidden = !c.api?.activa;
-  if (c.api?.activa) $('#api-modo').textContent = `Las licitaciones y su estado llegan por la API de Mercado Público${c.api.ultimaSync ? ` (última actualización: ${new Date(c.api.ultimaSync).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })})` : ''}. El bot solo baja adjuntos: hay ${c.api.pendientes} licitación(es) esperando${c.adjuntosSolo === 'favoritas' ? ' (solo las ★)' : ''}.`;
+  if (c.api?.activa) $('#api-modo').textContent = `Las licitaciones y su estado llegan por la API de Mercado Público${c.api.ultimaSync ? ` (última actualización: ${new Date(c.api.ultimaSync).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })})` : ''}. ${c.adjuntosSolo === 'ninguna' ? 'Los adjuntos se bajan con la extensión de navegador; el bot no visita Mercado Público.' : `El bot solo baja adjuntos: hay ${c.api.pendientes} licitación(es) esperando${c.adjuntosSolo === 'favoritas' ? ' (solo las ★)' : ''}.`}`;
   // Con la API, "ejecutar" es actualizar: cruza tus palabras con lo publicado, pide una revisión de Mercado
   // Público si hace falta y usa el bot solo para bajar adjuntos
   if (c.api?.activa) {

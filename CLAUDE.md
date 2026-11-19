@@ -76,7 +76,9 @@ Hecho y en producción:
 - **Fase 2:** filtros (exclusiones, regiones, tamaño), exportación CSV, avisos por correo vía Microsoft 365
   (`no-responder-licitai@omnisoft.cl`).
 - **Fase 3:** Compra Ágil (calce solo por nombre; sin adjuntos).
-- **Adjuntos:** el bot declara la versión real del navegador, anota la puntuación de cada intento, rota entre
+- **Adjuntos por la extensión (decisión del usuario, 19-11):** el bot no baja adjuntos por defecto
+  (`adjuntosSolo = 'ninguna'`); se bajan con la extensión de navegador. El bot queda disponible como opción.
+- **Bot (cuando se activa):** declara la versión real del navegador, anota la puntuación de cada intento, rota entre
   las pendientes, descansa 20 min tras un rechazo, y existe el botón «Descargar adjuntos» con texto de imagen.
 
 En curso: **por qué cae la puntuación de la verificación de adjuntos** (problema abierto).

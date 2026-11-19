@@ -88,10 +88,19 @@ const CONF_TXT = { alta: 'Muy Confiable', media: 'Confiable', baja: 'Poco Confia
 const confianzaDe = l => l.presupuesto_fuente === 'manual'
   ? ['Manual', 'ok'] : [CONF_TXT[l.presupuesto_confianza] || l.presupuesto_confianza || '', CONF_CLS[l.presupuesto_confianza] || ''];
 
+// Mientras falten los adjuntos, el presupuesto es provisorio: sin valor, se espera a los documentos para validarlo;
+// con el valor de la información general de la ficha, se espera a los documentos para ratificarlo.
+function pptoEspera(l) {
+  if (!puedeBajar(l)) return '';
+  if (l.presupuesto_valor == null) return '<small class="ppto-espera" title="El presupuesto se busca también en las bases y anexos; todavía no se han descargado los adjuntos de esta licitación.">Se espera la descarga de los adjuntos para validar</small>';
+  if (l.presupuesto_fuente === 'ficha') return '<small class="ppto-espera" title="Este valor viene de la información general de la licitación. Al descargar los adjuntos se compara con lo que dicen las bases.">Se espera descargar los adjuntos para ratificar el valor</small>';
+  return '';
+}
+
 function pptoResumen(l) {
   if (l.presupuesto_valor == null) {
     const rango = l.monto && l.monto !== '$' ? l.monto : '';
-    return `<span class="muted">—</span><div class="ppto-src"><span title="${esc(rango)}">${rango ? esc(rango) : 'No encontrado'}</span></div>`;
+    return `<span class="muted">—</span><div class="ppto-src"><span title="${esc(rango)}">${rango ? esc(rango) : 'No encontrado'}</span></div>${pptoEspera(l)}`;
   }
   const [confTxt, confCls] = confianzaDe(l);
   const iva = l.presupuesto_impuestos ? (l.presupuesto_impuestos === 'incluidos' ? ' · IVA incluido' : ' · sin IVA') : '';
@@ -101,7 +110,7 @@ function pptoResumen(l) {
       ${l.presupuesto_nota ? `<span class="badge warn" title="${esc(l.presupuesto_nota)}">!</span>` : ''}
       ${l.presupuesto_fuente !== 'manual' ? `<span title="Fuente${iva}">${esc(fuente)}</span>` : ''}
       <span class="badge ${confCls}">${esc(confTxt)}</span>
-    </div>`;
+    </div>${pptoEspera(l)}`;
 }
 
 // Nombre de la fuente: si es un documento descargado lo abre; si es la ficha, lleva al campo

@@ -1484,3 +1484,4 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 .obt-aro:hover::after { background: var(--danger); }
 @keyframes obt-giro { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .obt.abriendo .obt-aro::before { animation: none; } }
+.ppto-espera { display: block; margin-top: 2px; font-size: .66rem; line-height: 1.2; color: var(--muted); font-style: italic; white-space: normal; text-wrap: balance; }

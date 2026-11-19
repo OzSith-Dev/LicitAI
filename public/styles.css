@@ -1485,3 +1485,15 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 @keyframes obt-giro { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .obt.abriendo .obt-aro::before { animation: none; } }
 .ppto-espera { display: block; margin-top: 2px; font-size: .66rem; line-height: 1.2; color: var(--muted); font-style: italic; white-space: normal; text-wrap: balance; }
+
+/* ---------- Páginas legales públicas (privacidad y condiciones) ---------- */
+.legal-body { background: var(--bg); color: var(--text); }
+.legal { max-width: 760px; margin: 0 auto; padding: 28px 20px 56px; line-height: 1.6; font-size: .95rem; }
+.legal h1 { font-size: 1.7rem; margin: 14px 0 2px; color: var(--text); }
+.legal h2 { font-size: 1.05rem; margin: 26px 0 6px; color: var(--text); }
+.legal ul { padding-left: 20px; margin: 6px 0 10px; }
+.legal li { margin: 4px 0; }
+.legal a { color: var(--accent); }
+.legal-nav, .legal-fecha, .legal-pie { color: var(--muted); font-size: .85rem; }
+.legal-pie { margin-top: 34px; padding-top: 14px; border-top: 1px solid var(--border); }
+.login-pie a { color: inherit; }

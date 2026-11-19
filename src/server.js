@@ -147,6 +147,8 @@ app.post('/api/auth/restablecer', wrapAuth((req, res) => {
 }));
 app.use(exigirSesion);
 app.get('/login', (req, res) => res.type('html').send(paginaConMarca('login.html')));
+// Páginas legales públicas (las exige Google para la pantalla de consentimiento de Drive)
+for (const p of ['privacidad', 'terminos']) app.get('/' + p, (req, res) => res.type('html').send(paginaConMarca(p + '.html')));
 app.post('/api/auth/logout', (req, res) => { cerrarSesion(req, res); res.json({ ok: true }); });
 app.get('/api/auth/yo', (req, res) => res.json({ ...req.usuario, multiempresa: MULTIEMPRESA }));
 // Empresas clientes: solo en la instalación multiempresa (SaaS)

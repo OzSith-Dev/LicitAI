@@ -179,7 +179,7 @@ export function cerrarSesion(req, res) {
 }
 
 // Rutas que no requieren sesión: la pantalla de acceso y sus recursos
-const PUBLICAS = [/^\/login(\.html)?$/, /^\/login\.js$/, /^\/styles\.css$/, /^\/marca\.css$/, /^\/img\//, /^\/favicon/,
+const PUBLICAS = [/^\/login(\.html)?$/, /^\/(privacidad|terminos)$/, /^\/login\.js$/, /^\/styles\.css$/, /^\/marca\.css$/, /^\/img\//, /^\/favicon/,
   /^\/api\/auth\/(estado|login|registro|registro-empresa|verificar|reenviar|olvide|restablecer|publico|enlace)$/];
 
 /** Middleware: sin sesión, las páginas redirigen a /login y la API responde 401. */

@@ -187,6 +187,8 @@ const columnasDe = tabla => new Set(db.prepare(`PRAGMA table_info(${tabla})`).al
     ['estado_codigo', 'INTEGER'], ['estado_desde', 'TEXT'], ['fuente', 'TEXT'],
     // Modalidad de compra: NULL o 'licitacion', o 'compra_agil'
     ['modalidad', 'TEXT'],
+    // Último intento del bot de bajar sus adjuntos: el siguiente tramo parte por las que llevan más tiempo sin intentarse
+    ['adjuntos_intento', 'TEXT'],
   ]) {
     if (!columnas.has(col)) db.exec(`ALTER TABLE licitaciones ADD COLUMN ${col} ${tipo}`);
   }
@@ -367,7 +369,7 @@ export function upsertLicitacion(l) {
 export function updateFicha(id, f) {
   db.prepare(`
     UPDATE licitaciones SET
-      responsable = @responsable, responsable_url = @responsable_url, fecha_cierre = @fecha_cierre,
+      responsable = @responsable, responsable_url = @responsable_url, fecha_cierre = COALESCE(@fecha_cierre, fecha_cierre),
       dias_cierre = @dias_cierre, estado = COALESCE(@estado, estado), tipo = @tipo, region = @region,
       detalle_json = @detalle_json, updated_at = datetime('now','localtime')
     WHERE org_id = @org_id AND id = @id

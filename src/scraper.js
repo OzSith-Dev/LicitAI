@@ -588,6 +588,7 @@ export async function runBot({ log = console.log, shouldStop = () => false, prog
 
       log(`▶ ${lic.id} · ${lic.nombre}`);
       setProceso(lic.id, 'procesando');
+      actualizarLicitacion(lic.id, { adjuntos_intento: new Date().toLocaleString('sv-SE').replace(' ', 'T') });
       let ficha;
       try {
         ficha = await abrirFicha(context, frame, lic.url_ficha);

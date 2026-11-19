@@ -316,12 +316,15 @@ function emparejarTodas(log) {
 }
 
 /**
- * Licitaciones de la empresa en curso que esperan al bot para bajar sus adjuntos. Con "solo favoritas",
+ * Licitaciones de la empresa en curso que esperan al bot para bajar sus adjuntos. Primero las que nunca se
+ * intentaron (por cierre más próximo) y después las ya intentadas, de la más antigua a la más reciente: así una
+ * que el sitio rechaza no se repite tramo tras tramo dejando a las demás sin turno. Con "solo favoritas",
  * el bot visita Mercado Público únicamente por las que el usuario marcó con ★ (menos visitas, menos bloqueos).
  */
 export const pendientesDeAdjuntos = () => db.prepare(`SELECT id, nombre, url_ficha FROM licitaciones
   WHERE org_id = ? AND papelera_desde IS NULL AND proceso IN ('pendiente', 'error') AND COALESCE(estado_codigo, 5) = 5
-    AND (fecha_cierre IS NULL OR fecha_cierre > ?) AND (? = 0 OR favorita = 1) ORDER BY fecha_cierre`)
+    AND (fecha_cierre IS NULL OR fecha_cierre > ?) AND (? = 0 OR favorita = 1)
+  ORDER BY adjuntos_intento IS NOT NULL, adjuntos_intento, fecha_cierre IS NULL, fecha_cierre`)
   .all(orgId(), ahora(), getSettings().adjuntosSolo === 'favoritas' ? 1 : 0);
 
 /* ---------- Seguimiento que ve el usuario ---------- */

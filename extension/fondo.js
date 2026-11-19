@@ -2,7 +2,9 @@
 //   1. Recuerda qué licitación se está viendo en cada pestaña (la ventana de adjuntos no muestra su ID).
 //   2. Habla con LicitAI usando la dirección y la clave guardadas (las páginas de Mercado Público no pueden).
 //   3. Recibe por partes cada archivo que bajó la página de adjuntos y lo sube a LicitAI.
-const config = () => chrome.storage.local.get(['url', 'clave']);
+// La extensión habla solo con este sitio de LicitAI (y con Mercado Público): no pide acceso a ningún otro.
+const LICITAI = 'https://licitai.omnisoft.cl';
+const config = async () => ({ url: LICITAI, clave: (await chrome.storage.local.get('clave')).clave });
 
 async function llamar(ruta, { metodo = 'GET', cuerpo, tipo } = {}) {
   const { url, clave } = await config();
@@ -39,7 +41,6 @@ chrome.runtime.onMessage.addListener((m, quien, responder) => {
     if (m.tipo === 'puente?') return { puente: Boolean((await puentes())[pestana]) };
     if (m.tipo === 'puente-avance') { const p = (await puentes())[pestana]; if (p) avisar(p.origen, { tipo: 'avance', id: p.id, ...m.datos }); return { ok: true }; }
     if (m.tipo === 'puente-fin') { await puenteFin(pestana, m.datos || {}); return { ok: true }; }
-    if (m.tipo === 'registrar-puente') return registrarPuente(m.origen);
     return { ok: false, error: 'Mensaje desconocido' };
   })().then(responder);
   return true;   // la respuesta llega después
@@ -92,16 +93,6 @@ chrome.tabs.onUpdated.addListener(async (id, cambio) => {
   if (!cambio.url || !(await puentes())[id]) return;
   if (/\/403\.html/i.test(cambio.url)) puenteFin(id, { error: 'Mercado Público no dejó abrir los adjuntos en este intento. Prueba de nuevo en unos minutos o ábrelos tú desde la ficha.' });
 });
-
-/** Para una instalación de LicitAI en otra dirección: inyecta el puente también en ese sitio. */
-async function registrarPuente(origen) {
-  if (!origen || origen === 'https://licitai.omnisoft.cl') return { ok: true };
-  try {
-    await chrome.scripting.unregisterContentScripts({ ids: ['puente-extra'] }).catch(() => {});
-    await chrome.scripting.registerContentScripts([{ id: 'puente-extra', matches: [origen + '/*'], js: ['puente.js'], runAt: 'document_start' }]);
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
 
 // Subida de un archivo: llega troceado en base64 por un canal que mantiene despierto a este proceso
 chrome.runtime.onConnect.addListener(canal => {

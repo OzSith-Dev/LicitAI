@@ -1211,6 +1211,15 @@ async function loadConfig() {
   const casillas = (id, opciones, marcadas) => { $(id).innerHTML = opciones.map(([k, txt]) => `<label class="dia-hor"><input type="checkbox" value="${esc(k)}" ${marcadas.includes(k) ? 'checked' : ''}><span>${esc(txt)}</span></label>`).join(''); };
   casillas('#c-regiones', c.regionesDisponibles, c.regiones);
   casillas('#c-tipos', c.tamanosDisponibles, c.tipos);
+  // Aviso cuando el filtro de tamaño deja fuera a todas las licitaciones (o a todas las Compras Ágiles)
+  const avisoTipos = () => {
+    const m = [...document.querySelectorAll('#c-tipos input:checked')].map(i => i.value);
+    const soloAgil = m.length && m.every(v => v === 'AG'), sinAgil = m.length && !m.includes('AG');
+    $('#aviso-tipos').hidden = !(soloAgil || sinAgil);
+    $('#aviso-tipos').textContent = soloAgil ? 'Con esta selección solo verás Compras Ágiles: las licitaciones quedan fuera.' : 'Con esta selección no verás Compras Ágiles.';
+  };
+  $('#c-tipos').onchange = avisoTipos;
+  avisoTipos();
   if (c.avisos) {
     const a = c.avisos;
     $('#c-avisos-modo').value = a.modo;
@@ -1227,8 +1236,8 @@ async function loadConfig() {
   // Con la API, "ejecutar" es actualizar: cruza tus palabras con lo publicado, pide una revisión de Mercado
   // Público si hace falta y usa el bot solo para bajar adjuntos
   if (c.api?.activa) {
-    $('#run-titulo').textContent = 'Actualizar licitaciones';
-    const etiqueta = $('#btn-run span'); if (etiqueta) etiqueta.textContent = 'Actualizar ahora';
+    $('#run-titulo').textContent = 'Ejecutar búsqueda';
+    const etiqueta = $('#btn-run span'); if (etiqueta) etiqueta.textContent = 'Ejecutar ahora';
     $('#bus-hint').innerHTML = 'Tus palabras se comparan con todo lo publicado en Mercado Público, que se revisa solo cada cierto rato. Al guardar, lo que ya calza aparece de inmediato en Licitaciones. El bot se usa únicamente para bajar adjuntos.';
   }
   loadExtension();

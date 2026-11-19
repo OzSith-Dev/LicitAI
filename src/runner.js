@@ -4,7 +4,7 @@ import { runBot } from './scraper.js';
 import { getPlan, verificarConsumo } from './planes.js';
 import { horarioBot, horarioServidor, dentroDeHorario } from './horario.js';
 import { apiConfigurada } from './chilecompra.js';
-import { sincronizarCatalogo, estadoCatalogo, emparejarEmpresa, pendientesDeAdjuntos } from './catalogo.js';
+import { sincronizarCatalogo, estadoCatalogo, emparejarEmpresa, pendientesDeAdjuntos, diagnosticoCruce } from './catalogo.js';
 import { revisarAvisos } from './avisos.js';
 
 // Estado de la ejecución de cada empresa, consultado por la app web. El bot atiende a una empresa a la
@@ -63,8 +63,17 @@ export function actualizarAhora() {
   const nuevas = emparejarEmpresa();
   const n = db.prepare(`SELECT SUM(COALESCE(modalidad, 'licitacion') = 'licitacion') AS lic, SUM(modalidad = 'compra_agil') AS ag FROM licitaciones
     WHERE org_id = ? AND papelera_desde IS NULL AND COALESCE(estado_codigo, 5) = 5 AND (fecha_cierre IS NULL OR fecha_cierre > ?)`).get(org, ahoraIso());
-  nota(`Búsqueda con tus palabras clave en lo publicado en Mercado Público: ${nuevas ? `${nuevas} nueva(s) ahora. ` : 'nada nuevo desde la última revisión. '}`
+  // Cada vez se vuelve a comparar TODO lo publicado con las palabras clave: lo que se borró del listado (por
+  // ejemplo al eliminar una búsqueda) y sigue vigente, vuelve a aparecer
+  const d = diagnosticoCruce();
+  nota(`Búsqueda con tus palabras clave en todo lo publicado en Mercado Público: ${nuevas ? `se agregaron ${nuevas} a tu listado. ` : 'no había nada que agregar. '}`
     + `En tu listado hay ${n.lic || 0} licitación(es) y ${n.ag || 0} Compra(s) Ágil(es) vigentes.`);
+  const fueraLic = d.calzan.licitacion - d.pasan.licitacion, fueraAg = d.calzan.compra_agil - d.pasan.compra_agil;
+  if (fueraLic || fueraAg) {
+    nota(`⚠ Tus filtros dejan fuera ${fueraLic} licitación(es) y ${fueraAg} Compra(s) Ágil(es) que sí calzan con tus palabras. Filtros activos → ${d.filtros.join(' · ')}. Se cambian en Buscador → Filtros.`);
+  }
+  if (d.topado) nota(`De cada palabra se muestran las ${d.max} más recientes de cada modalidad (Máx. licitaciones por palabra).`);
+  if (d.sinDetalle > 50) nota(`Aún se está completando el catálogo: faltan ${d.sinDetalle} licitaciones por revisar; irán apareciendo solas.`);
   const cat = estadoCatalogo();
   const minutos = cat.ultimaSync ? Math.round((Date.now() - new Date(cat.ultimaSync).getTime()) / 60_000) : null;
   if (cat.corriendo) nota(`Mercado Público se está revisando en este momento (${cat.fase || 'en curso'}). Lo nuevo aparece solo en Licitaciones al terminar.`);

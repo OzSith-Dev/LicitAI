@@ -302,6 +302,38 @@ export function emparejarEmpresa() {
   return nuevas;
 }
 
+/**
+ * Para explicarle al usuario qué está pasando con su búsqueda: cuántas publicadas calzan con sus palabras clave,
+ * cuántas de ellas dejan pasar sus filtros y qué filtros tiene puestos. No modifica nada.
+ */
+export function diagnosticoCruce() {
+  const s = getSettings();
+  const keywords = getKeywords();
+  const max = Math.max(1, Number(s.maxPorKeyword) || 20);
+  const conCompraAgil = s.compraAgil !== 'false';
+  const f = filtrosEmpresa();
+  const todas = db.prepare(`SELECT texto, region, tipo, COALESCE(modalidad, 'licitacion') AS modalidad FROM mp_licitaciones
+    WHERE estado_codigo = 5 AND fecha_cierre > ? AND (detalle_at IS NOT NULL OR modalidad = 'compra_agil')`).all(ahora());
+  const cuenta = () => ({ licitacion: 0, compra_agil: 0 });
+  const calzan = cuenta(), pasan = cuenta();
+  let topado = false;
+  const terminos = keywords.map(terminosDe);
+  for (const c of todas) {
+    if (!terminos.some(t => contieneTodos(t, c.texto || ''))) continue;
+    calzan[c.modalidad]++;
+    if (pasaFiltros(f, c) && (conCompraAgil || c.modalidad !== 'compra_agil')) pasan[c.modalidad]++;
+  }
+  for (const t of terminos) for (const m of ['licitacion', 'compra_agil']) {
+    if (todas.filter(c => c.modalidad === m && contieneTodos(t, c.texto || '') && pasaFiltros(f, c)).length > max) topado = true;
+  }
+  const filtros = [];
+  if (f.tipos.size) filtros.push('tamaño: ' + TAMANOS.filter(([k]) => f.tipos.has(k)).map(([, n]) => n).join(', '));
+  if (f.regiones.length) filtros.push('regiones: ' + REGIONES.filter(([k]) => f.regiones.includes(k)).map(([, n]) => n).join(', '));
+  if (f.excluir.length) filtros.push('sin las que digan: ' + lista(s.excluir).join(', '));
+  if (!conCompraAgil) filtros.push('Compras Ágiles desactivadas');
+  return { calzan, pasan, filtros, max, topado, sinDetalle: db.prepare("SELECT COUNT(*) AS n FROM mp_licitaciones WHERE COALESCE(modalidad, 'licitacion') = 'licitacion' AND estado_codigo = 5 AND detalle_at IS NULL").get().n };
+}
+
 function emparejarTodas(log) {
   let total = 0;
   for (const o of listOrganizaciones()) {

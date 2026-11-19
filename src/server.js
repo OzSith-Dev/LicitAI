@@ -29,6 +29,7 @@ import { horarioServidor, horarioBot, normalizarHorario, validarVentanaBot } fro
 import { consumoEmpresas, getCostos, setCostos, setPrecioEmpresa, listGastos, agregarGasto, eliminarGasto } from './consumo.js';
 import { runState, startRun, stopRun, scheduleRuns, actualizarAhora, responderCaptcha, descansoAdjuntos } from './runner.js';
 import { montarApiBot } from './bot-api.js';
+import { montarApiExtension, crearClaveExtension, borrarClaveExtension, estadoClaveExtension } from './extension-api.js';
 import { apiConfigurada, probarApi } from './chilecompra.js';
 import { estadoCatalogo, sincronizarCatalogo, emparejarEmpresa, seguimientoDe, pendientesDeAdjuntos, aplicarFiltros, REGIONES, TAMANOS } from './catalogo.js';
 import { estadoAvisos, enviarAvisos } from './avisos.js';
@@ -67,6 +68,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const app = express();
 // Detrás de un proxy con HTTPS (Caddy, nginx): la IP real del usuario y https en las direcciones que arma la app
 if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
+montarApiExtension(app);   // extensión de navegador: clave propia por usuario, antes del control por sesión
 montarApiBot(app);   // bot remoto (solo con BOT_TOKEN): antes del JSON general, que tiene un límite de tamaño más chico
 app.use(express.json());
 
@@ -537,6 +539,11 @@ app.post('/api/catalogo/sincronizar', soloPropietario, wrap((req, res) => {
   res.json(estadoCatalogo());
 }));
 app.post('/api/catalogo/probar', soloPropietario, wrap(async (req, res) => res.json(await probarApi())));
+
+// --- Extensión de navegador: clave personal del usuario (se muestra una sola vez) ---
+app.get('/api/mi-extension', (req, res) => res.json({ clave: estadoClaveExtension(req.usuario.id) }));
+app.post('/api/mi-extension', (req, res) => res.json({ nueva: crearClaveExtension(req.usuario.id), clave: estadoClaveExtension(req.usuario.id) }));
+app.delete('/api/mi-extension', (req, res) => { borrarClaveExtension(req.usuario.id); res.json({ ok: true }); });
 
 // --- Avisos por correo: enviar ahora las novedades pendientes (administrador) ---
 app.post('/api/avisos/enviar', soloAdmin, wrap(async (req, res) => res.json(await enviarAvisos())));

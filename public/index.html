@@ -155,6 +155,35 @@
         <div class="actions"><button class="accion solido" style="--c:var(--primary)" id="btn-save-empresa" type="button"><span>Guardar</span></button></div>
       </div>
 
+      <!-- Extensión de navegador: clave personal para enviar adjuntos desde Mercado Público -->
+      <div class="panel" id="panel-extension">
+        <div class="bus-head">
+          <span class="bus-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3.5h4v3h4v4h-2.2a1.8 1.8 0 1 0 0 3.6H16v2.4H4v-9h4z"/></svg></span>
+          <div><h2>Extensión de navegador</h2><p class="hint">Con la extensión de LicitAI para Chrome, al abrir «Ver adjuntos» en una licitación de Mercado Público aparece un botón que envía los archivos a tu cuenta. Los baja tu propio navegador, así que no dependen del bot.</p></div>
+        </div>
+        <div id="ext-status" class="drive-status"></div>
+        <div id="ext-nueva" hidden>
+          <label>Tu clave (se muestra solo esta vez)
+            <input id="ext-clave" readonly spellcheck="false">
+          </label>
+          <p class="hint">Cópiala y pégala en la extensión (ícono de LicitAI en Chrome → «Clave de la extensión»). Si la pierdes, crea otra: la anterior deja de servir.</p>
+        </div>
+        <div class="actions">
+          <button class="accion solido" style="--c:var(--primary)" id="btn-ext-crear" type="button"><span>Crear clave</span></button>
+          <button class="btn" id="btn-ext-copiar" type="button" hidden>Copiar clave</button>
+          <button class="btn danger ghost" id="btn-ext-borrar" type="button" hidden>Borrar clave</button>
+        </div>
+        <details class="howto">
+          <summary>Cómo instalar la extensión</summary>
+          <ol>
+            <li>Pide a tu administrador la carpeta <code>extension</code> de LicitAI y guárdala en tu computador.</li>
+            <li>En Chrome abre <code>chrome://extensions</code>, activa «Modo de desarrollador» y pulsa «Cargar descomprimida»; elige esa carpeta.</li>
+            <li>Pulsa el ícono de LicitAI, pega la dirección de este sitio y tu clave, y «Guardar y probar».</li>
+            <li>En Mercado Público abre una licitación de tu listado y pulsa «Ver adjuntos».</li>
+          </ol>
+        </details>
+      </div>
+
       <!-- Avisos por correo (administrador de la empresa) -->
       <div class="panel solo-admin" id="panel-avisos">
         <div class="bus-head">

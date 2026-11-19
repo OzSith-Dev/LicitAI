@@ -1192,6 +1192,7 @@ async function loadConfig() {
     const etiqueta = $('#btn-run span'); if (etiqueta) etiqueta.textContent = 'Actualizar ahora';
     $('#bus-hint').innerHTML = 'Tus palabras se comparan con todo lo publicado en Mercado Público, que se revisa solo cada cierto rato. Al guardar, lo que ya calza aparece de inmediato en Licitaciones. El bot se usa únicamente para bajar adjuntos.';
   }
+  loadExtension();
   if (esPropietario()) loadApi();
   pintarHorario('hb', c.horarioBot);
   pintarHorario('hs', c.horarioServidor);
@@ -1322,6 +1323,39 @@ $('#btn-disconnect').addEventListener('click', async () => {
   await api('/api/drive/disconnect', { method: 'POST' });
   flash('Google Drive desconectado.');
   loadConfig();
+});
+
+/* ---------- Extensión de navegador: clave personal ---------- */
+async function loadExtension() {
+  let e;
+  try { e = await api('/api/mi-extension'); } catch { return; }
+  const c = e.clave;
+  const f = t => new Date(t.replace(' ', 'T')).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
+  $('#ext-status').className = 'drive-status' + (c ? ' ok' : '');
+  $('#ext-status').textContent = c ? `Tienes una clave creada el ${f(c.creada)}. ${c.ultimo_uso ? `La extensión la usó por última vez el ${f(c.ultimo_uso)}.` : 'La extensión aún no la ha usado.'}`
+    : 'Aún no tienes clave para la extensión.';
+  $('#btn-ext-crear span').textContent = c ? 'Crear una clave nueva' : 'Crear clave';
+  $('#btn-ext-borrar').hidden = !c;
+}
+$('#btn-ext-crear').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/mi-extension', { method: 'POST' });
+    $('#ext-clave').value = r.nueva;
+    $('#ext-nueva').hidden = $('#btn-ext-copiar').hidden = false;
+    $('#ext-clave').select();
+    flash('Clave creada. Cópiala ahora: no se vuelve a mostrar.');
+    loadExtension();
+  } catch (e) { flash(e.message, true); }
+});
+$('#btn-ext-copiar').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#ext-clave').value); flash('Clave copiada.'); } catch { $('#ext-clave').select(); flash('Selecciónala y cópiala con Ctrl+C.', true); }
+});
+$('#btn-ext-borrar').addEventListener('click', async () => {
+  if (!await confirmar({ titulo: 'Borrar clave', html: 'La extensión dejará de poder enviar adjuntos hasta que crees otra clave y la pegues en ella.', aceptar: 'Borrar' })) return;
+  await api('/api/mi-extension', { method: 'DELETE' });
+  $('#ext-nueva').hidden = $('#btn-ext-copiar').hidden = true;
+  flash('Clave borrada.');
+  loadExtension();
 });
 
 /* ---------- Avisos por correo (administrador) ---------- */

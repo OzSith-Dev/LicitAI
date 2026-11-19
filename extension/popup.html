@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 320px; margin: 0; padding: 14px; font: 13px/1.45 "Segoe UI", Arial, sans-serif; color: #0e1f33; }
+  h1 { margin: 0 0 4px; font-size: 18px; color: #0b2e54; } h1 span { color: #00a39b; }
+  p { margin: 0 0 10px; color: #44546a; }
+  label { display: block; margin: 0 0 10px; font-weight: 600; }
+  input { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; padding: 7px 9px; border: 1px solid #c5d0dc; border-radius: 7px; font: inherit; font-weight: 400; }
+  button { background: #0b2e54; color: #fff; border: 0; border-radius: 8px; padding: 8px 16px; font: inherit; font-weight: 700; cursor: pointer; }
+  #estado { margin: 10px 0 0; padding: 8px 10px; border-radius: 7px; background: #eef2f6; }
+  #estado.bien { background: #e1f5ea; color: #17633d; } #estado.mal { background: #fbe6e2; color: #9b2c22; }
+  small { color: #5d6c7f; font-weight: 400; }
+</style>
+</head>
+<body>
+  <h1>Licit<span>AI</span></h1>
+  <p>Conecta la extensión con tu cuenta. Después, al abrir «Ver adjuntos» en una licitación de Mercado Público, aparecerá el botón para enviarlos a LicitAI.</p>
+  <label>Dirección de LicitAI
+    <input id="url" placeholder="https://licitai.omnisoft.cl" spellcheck="false">
+  </label>
+  <label>Clave de la extensión
+    <input id="clave" type="password" placeholder="lai_…" spellcheck="false" autocomplete="off">
+    <small>Se crea en LicitAI → Configuración → Extensión de navegador.</small>
+  </label>
+  <button id="guardar" type="button">Guardar y probar</button>
+  <div id="estado" hidden></div>
+  <script src="popup.js"></script>
+</body>
+</html>

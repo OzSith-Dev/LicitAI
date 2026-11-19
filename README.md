@@ -59,6 +59,17 @@ Los tramos se cuentan desde la última ejecución guardada, así que sobreviven 
 
 Sin ticket todo funciona como antes: el bot busca en el sitio por cada palabra clave.
 
+### Extensión de navegador (vía recomendada para los adjuntos)
+
+La carpeta [`extension/`](extension/) es una extensión de Chrome (también sirve en Edge). Cuando el usuario abre «Ver adjuntos» en una licitación de Mercado Público, agrega un panel con el botón **Enviar adjuntos a LicitAI**: baja cada archivo con el navegador y la sesión del propio usuario y lo envía a su cuenta. No depende del bot ni de su puntuación, y LicitAI no guarda claves de Mercado Público.
+
+1. En LicitAI: Configuración → Extensión de navegador → **Crear clave** (personal, se muestra una sola vez).
+2. En Chrome: `chrome://extensions` → «Modo de desarrollador» → «Cargar descomprimida» → carpeta `extension`.
+3. Ícono de LicitAI → dirección del sitio y clave → «Guardar y probar».
+4. En Mercado Público: abrir una licitación del listado → «Ver adjuntos» → botón del panel.
+
+Límites actuales: la licitación debe estar ya en el listado de la empresa; solo licitaciones (Compra Ágil usa otro sitio); se instala a mano (aún no está en la tienda de Chrome).
+
 ### Descargar adjuntos con el texto de la imagen
 
 En cada licitación sin adjuntos hay un botón **Descargar adjuntos**. El bot abre la ventana de adjuntos de Mercado Público, marca todos los archivos y usa «Descargar seleccionados», que los entrega juntos en un ZIP. Ese botón del sitio exige escribir el texto de una imagen: LicitAI muestra la imagen y **el usuario escribe el texto** (el bot no la lee). Si la imagen no se entiende se puede pedir otra; si el texto no coincide, se vuelve a pedir (hasta 3 veces). Sin respuesta en 4 minutos, la descarga se cancela. Los archivos se guardan por separado; si suman más de 18 MB se bajan por grupos (un texto por grupo).
@@ -109,6 +120,8 @@ Si la ficha y los documentos no coinciden, la app lo marca con "!". En el detall
 src/chilecompra.js  cliente de la API de Mercado Público (una solicitud a la vez, conteo diario)
 src/catalogo.js  catálogo por API: licitaciones nuevas, seguimiento de estados y cruce con palabras clave
 src/compra-agil.js  Compra Ágil (API v2): publicadas con cambios, detalle de las que calzan y seguimiento
+src/extension-api.js  API de la extensión de navegador (clave personal por usuario)
+extension/       extensión de Chrome que envía los adjuntos desde el navegador del usuario
 src/avisos.js    avisos por correo de novedades (resumen por empresa)
 src/texto.js     coincidencia de palabras clave
 src/scraper.js   bot Playwright (adjuntos; sin ticket también busca y lee la ficha)

@@ -93,9 +93,12 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
 
 Pendiente de decidir o construir:
 
-- **Extensión de navegador para que los adjuntos se bajen desde el equipo del cliente** (propuesta del usuario
-  el 19-11): usa su navegador y su conexión, reparte el volumen y sirve para Compra Ágil. Recomendada como vía
-  principal; el bot central quedaría como servicio de base a ritmo lento. No guardar claves de clientes.
+- **Extensión de navegador** (`extension/`, `src/extension-api.js`): prototipo hecho el 19-11. En la ventana
+  «Ver adjuntos» agrega un botón que baja cada archivo con el navegador del usuario y lo envía a LicitAI con una
+  clave personal (`lai_…`). Probada en Chromium real contra el simulador (`ViewAttachmentLC`, botón «Ver» por
+  fila); **falta la prueba del usuario contra Mercado Público real**. Pendiente: agregar la licitación al listado
+  si no está, Compra Ágil, empaquetar o publicar en la tienda, clave visible para usuarios no administradores.
+  No guardar claves de Mercado Público de los clientes.
 - Volver OmniSoft a «solo las ★» y al navegador reducido cuando termine la medición, si corresponde.
 - **Fase 4:** resumen de las bases con IA (requisitos, criterios, garantías, multas, con cita) y recomendación
   de postular. La IA no se ha probado en serio con una clave real.

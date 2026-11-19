@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "LicitAI para Mercado Público",
+  "version": "0.1.0",
+  "description": "Envía a LicitAI los adjuntos de una licitación de Mercado Público con un clic, desde tu propio navegador.",
+  "icons": { "128": "icono-128.png" },
+  "action": { "default_popup": "popup.html", "default_title": "LicitAI" },
+  "background": { "service_worker": "fondo.js" },
+  "permissions": ["storage"],
+  "host_permissions": ["https://www.mercadopublico.cl/*"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx*"],
+      "js": ["ficha.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.mercadopublico.cl/Procurement/Modules/Attachment/ViewAttachmentLC.aspx*"],
+      "js": ["adjuntos.js"],
+      "css": ["panel.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

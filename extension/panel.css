@@ -1,0 +1,22 @@
+#licitai-panel { position: sticky; top: 0; z-index: 99999; margin: 0 0 10px; padding: 10px 14px; background: #0b2e54; color: #fff;
+  font: 13px/1.45 "Segoe UI", Arial, sans-serif; border-bottom: 3px solid #00a39b; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+#licitai-panel .lai-cab { display: flex; align-items: baseline; gap: 10px; }
+#licitai-panel .lai-cab b { font-size: 17px; letter-spacing: .2px; }
+#licitai-panel .lai-cab b span { color: #3de0d6; }
+#licitai-panel .lai-cab small { color: #b9c9db; font-size: 12px; }
+#licitai-panel .lai-estado { margin: 4px 0 8px; }
+#licitai-panel .lai-estado.bien { color: #8ff0c0; }
+#licitai-panel .lai-estado.mal { color: #ffc2b8; }
+#licitai-panel .lai-acc { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#licitai-panel .lai-btn { background: #00a39b; color: #fff; border: 0; border-radius: 8px; padding: 8px 16px; font: inherit; font-weight: 700; cursor: pointer; }
+#licitai-panel .lai-btn:hover { background: #00b8af; }
+#licitai-panel .lai-btn:disabled { opacity: .55; cursor: default; }
+#licitai-panel .lai-abrir { color: #9fd8ff; font-size: 12px; }
+#licitai-panel .lai-lista { list-style: none; margin: 0 0 8px; padding: 0; max-height: 170px; overflow: auto; font-size: 12px; }
+#licitai-panel .lai-lista li { display: flex; gap: 7px; align-items: baseline; padding: 1px 0; color: #b9c9db; }
+#licitai-panel .lai-lista li i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #5d7896; }
+#licitai-panel .lai-lista li.en-curso { color: #fff; }
+#licitai-panel .lai-lista li.en-curso i { background: #f5c451; }
+#licitai-panel .lai-lista li.bien i { background: #3ddc97; }
+#licitai-panel .lai-lista li.mal { color: #ffc2b8; }
+#licitai-panel .lai-lista li.mal i { background: #ff6b5e; }

@@ -20,3 +20,4 @@
 #licitai-panel .lai-lista li.bien i { background: #3ddc97; }
 #licitai-panel .lai-lista li.mal { color: #ffc2b8; }
 #licitai-panel .lai-lista li.mal i { background: #ff6b5e; }
+#licitai-panel.lai-ficha { position: static; }

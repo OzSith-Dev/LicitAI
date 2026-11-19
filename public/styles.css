@@ -1461,3 +1461,5 @@ body:not(.es-propietario) .solo-propietario { display: none !important; }
 .btn-bajar:hover { background: var(--teal); color: #fff; }
 #dlg-adjuntos { width: min(540px, 94vw); max-width: none; }
 #dlg-adjuntos .dlg-acciones { flex-wrap: wrap; }
+.lnk-ext { font-size: .7rem; color: var(--muted); white-space: nowrap; text-decoration: underline dotted; }
+.lnk-ext:hover { color: var(--teal); }

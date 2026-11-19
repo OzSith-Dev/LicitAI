@@ -8,6 +8,10 @@
   p { margin: 0 0 10px; color: #44546a; }
   label { display: block; margin: 0 0 10px; font-weight: 600; }
   input { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; padding: 7px 9px; border: 1px solid #c5d0dc; border-radius: 7px; font: inherit; font-weight: 400; }
+  .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.secundario { background: #fff; color: #0b2e54; border: 1px solid #0b2e54; }
+  input:disabled { background: #eef2f6; color: #44546a; }
   button { background: #0b2e54; color: #fff; border: 0; border-radius: 8px; padding: 8px 16px; font: inherit; font-weight: 700; cursor: pointer; }
   #estado { margin: 10px 0 0; padding: 8px 10px; border-radius: 7px; background: #eef2f6; }
   #estado.bien { background: #e1f5ea; color: #17633d; } #estado.mal { background: #fbe6e2; color: #9b2c22; }
@@ -22,9 +26,12 @@
   </label>
   <label>Clave de la extensión
     <input id="clave" type="password" placeholder="lai_…" spellcheck="false" autocomplete="off">
-    <small>Se crea en LicitAI → Configuración → Extensión de navegador.</small>
+    <small id="ayuda-clave">Se crea en LicitAI → Configuración → Extensión de navegador.</small>
   </label>
-  <button id="guardar" type="button">Guardar y probar</button>
+  <div class="acciones">
+    <button id="guardar" type="button">Guardar y probar</button>
+    <button id="cambiar" type="button" class="secundario" hidden>Cambiar clave</button>
+  </div>
   <div id="estado" hidden></div>
   <script src="popup.js"></script>
 </body>

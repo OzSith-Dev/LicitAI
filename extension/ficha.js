@@ -3,8 +3,9 @@
 // directo a «Ver adjuntos», que es donde se envían los archivos.
 (async () => {
   const id = (document.getElementById('lblNumLicitacion')?.textContent || '').trim();
-  if (!id) return;
   const pedir = m => new Promise(ok => chrome.runtime.sendMessage(m, r => ok(r || { ok: false, error: chrome.runtime.lastError?.message })));
+  // La página cargó sin los datos de la licitación (error del sitio, sesión, mantenimiento): en modo puente se avisa
+  if (!id) { if ((await pedir({ tipo: 'puente?' })).puente) pedir({ tipo: 'puente-fin', datos: { error: 'Mercado Público no mostró la ficha de esta licitación.' } }); return; }
   await pedir({ tipo: 'ficha', id });
 
   // Modo puente (lo pidió LicitAI): esta pestaña trabaja sola. Va a la lista de adjuntos con la misma dirección

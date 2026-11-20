@@ -124,6 +124,11 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
   sola (conserva su botón). Ante un rechazo (403) descansa 30 min, y el doble cada vez, hasta 4 h. Interruptor en
   Configuración → Extensión (preferencia y descanso viven en `localStorage` de ese navegador). Probado solo contra el
   simulador.
+  - **20-11:** si la extensión no tiene clave, la cola se detiene sin marcar nada (antes marcó como fallidas las 37
+    pendientes de producción; `db.js` limpia esas marcas al iniciar). Si la pestaña de Mercado Público no avanza en
+    3 min (`colaVigia`), se cierra y la licitación queda fallida: el reloj del proceso de fondo de la extensión no
+    sirve para eso porque Chrome lo duerme. Extensión 0.4.2: la ficha que carga sin datos avisa en vez de callar.
+    Sin explicar: por qué 1171317-106-LP26 se quedó en «Abriendo…» en el navegador del usuario el 20-11.
 - **Adjuntos de Compra Ágil (19-11, extensión 0.4.0, `extension/agil.js`):** la ficha pública
   (`buscador.mercadopublico.cl/ficha?code=`) abre sin verificación y lista sus adjuntos. La página pide un acceso
   público (`servicios-prd…/v1/auth/publico`), la lista (`servicios-compra-agil…/v1/adjuntos-compra-agil/listar/<código>`)
@@ -132,7 +137,7 @@ En curso: **por qué cae la puntuación de la verificación de adjuntos** (probl
   bloqueó y no se debe rodear. Esos sitios responden 403 a curl. Probado contra el simulador; falta la prueba del
   usuario contra el sitio real con la 0.4.0. El presupuesto de una Compra Ágil no se recalcula con sus documentos.
 
-- **Extensión rumbo a la Chrome Web Store (19-11):** versión 0.4.1 sin `optional_host_permissions` ni `scripting`; habla
+- **Extensión rumbo a la Chrome Web Store (19-11):** versión 0.4.2 sin `optional_host_permissions` ni `scripting`; habla
   solo con `https://licitai.omnisoft.cl` (constante `LICITAI` en `extension/fondo.js`; las pruebas locales la cambian en
   la copia de prueba) y con Mercado Público. El usuario creó la cuenta de desarrollador; el paquete, la captura y los
   textos de la ficha quedaron en `C:\Users\crist\Downloads\LicitAI-tienda`. Falta: envío a revisión, y con la dirección

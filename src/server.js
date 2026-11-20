@@ -412,7 +412,7 @@ app.post('/api/licitaciones/:id/adjuntos-fallo', wrap((req, res) => {
   const motivo = String(req.body?.motivo || 'No se pudo descargar').replace(/\s+/g, ' ').trim().slice(0, 200);
   // Queda en el registro toda descarga con la extensión que no resultó (también los rechazos, que no se anotan)
   console.log(`[adjuntos] ${req.params.id}: ${req.body?.auto ? 'descarga automática' : 'descarga'} sin éxito (usuario ${req.usuario.id}): ${motivo}`);
-  res.json({ ok: req.body?.anotar === false ? true : Boolean(actualizarLicitacion(req.params.id, { adjuntos_fallo: motivo })) });
+  res.json({ ok: req.body?.anotar === false || /^Conecta la extensión/.test(motivo) ? true : Boolean(actualizarLicitacion(req.params.id, { adjuntos_fallo: motivo })) });
 }));
 
 // Quitar del listado = enviar a la papelera (desde ahí se restaura o se elimina definitivamente)

@@ -196,6 +196,8 @@ const columnasDe = tabla => new Set(db.prepare(`PRAGMA table_info(${tabla})`).al
   ]) {
     if (!columnas.has(col)) db.exec(`ALTER TABLE licitaciones ADD COLUMN ${col} ${tipo}`);
   }
+  // Marcas puestas por error cuando la extensión no tenía clave: no eran fallas de la licitación
+  db.exec("UPDATE licitaciones SET adjuntos_fallo = NULL WHERE adjuntos_fallo LIKE 'Conecta la extensión%'");
 }
 
 // Catálogo: columnas agregadas después de su primera versión

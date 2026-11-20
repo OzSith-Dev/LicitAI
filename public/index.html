@@ -51,13 +51,20 @@
           <svg class="usr-caret" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
         </button>
         <div class="usr-menu" id="usr-menu" role="menu" hidden>
-          <div class="usr-info"><span class="usr-avatar grande" id="usr-avatar2">·</span><div><b id="usr-nombre"></b><small id="usr-usuario"></small><span class="usr-rol" id="usr-rol"></span><small class="usr-org" id="usr-org"></small></div></div>
-          <a href="#config" data-tab="config" role="menuitem" class="usr-item solo-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M4.3 15.7l1.6-1.6M14.1 5.9l1.6-1.6"/></svg>Configuración</a>
+          <div class="usr-info"><span class="usr-avatar grande" id="usr-avatar2">·</span><div class="usr-datos"><div class="usr-linea"><b id="usr-nombre"></b><span class="usr-rol" id="usr-rol"></span></div><div class="usr-sub"><small id="usr-usuario"></small><small class="usr-org" id="usr-org"></small></div></div></div>
+          <div class="usr-grupo">
           <a href="#config?midrive" role="menuitem" class="usr-item"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 3h5l5.5 9.5-2.5 4.5h-11L2 12.5 7.5 3ZM7.5 3 13 12.5M12.5 3 7 12.5M2 12.5h16"/></svg>Mi Google Drive</a>
+          <button type="button" role="menuitem" class="usr-item" id="usr-clave"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8.5" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>Cambiar contraseña</button>
+          </div>
+          <div class="usr-grupo solo-admin">
+            <span class="usr-titulo">Administración</span>
+          <a href="#config" data-tab="config" role="menuitem" class="usr-item solo-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M4.3 15.7l1.6-1.6M14.1 5.9l1.6-1.6"/></svg>Configuración</a>
           <a href="#config?usuarios" role="menuitem" class="usr-item solo-admin"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="7" r="3"/><path d="M2.5 16.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5M13.5 4.2a3 3 0 0 1 0 5.6M15.5 12.4c1.2.7 1.9 2 2 4.1"/></svg>Usuarios</a>
           <a href="#empresas" data-tab="empresas" role="menuitem" class="usr-item solo-propietario solo-multiempresa"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V5.5L9 3v14M9 17V8l8 2.5V17M2 17h16M5.5 7.5h1M5.5 10.5h1M5.5 13.5h1M12 12h2M12 14.5h2"/></svg>Empresas clientes</a>
-          <button type="button" role="menuitem" class="usr-item" id="usr-clave"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8.5" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>Cambiar contraseña</button>
+          </div>
+          <div class="usr-grupo">
           <button type="button" role="menuitem" class="usr-item salir" id="usr-salir"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4H5a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 5 16h3M12 6.5 15.5 10 12 13.5M15.5 10H8"/></svg>Cerrar sesión</button>
+          </div>
         </div>
       </div>
     </div>
